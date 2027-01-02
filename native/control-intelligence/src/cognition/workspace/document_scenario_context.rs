@@ -126,11 +126,38 @@ fn transitions(s:&Interaction,text:&str,offset:usize,model:&control_language_str
   let raw=s.text.get(offset..offset+text.len());if raw!=Some(text){continue;}
   let span=|n:&Value|local_span(n).map(|(a,b)|json!([s.source_text_origin_offset.saturating_add((offset+a)as u64),s.source_text_origin_offset.saturating_add((offset+b)as u64)]));
   let predicate_span=span(verb);let access_span=span(access);let resource_span=span(resource_node);
-  out.push(json!({"originalOwnerSource":s.source,"sourceLanguage":model.language,"originalClauseSpan":[s.source_text_origin_offset.saturating_add(offset as u64),s.source_text_origin_offset.saturating_add((offset+text.len())as u64)],"originalClauseText":text,"originalClauseSha256":sha(text),"actualOriginalPredicateSpan":predicate_span,"actualAccessRoleSpan":access_span,"actualResourceHeadSpan":resource_span,"actualStateDimension":"access-authorization","actualTransitionKind":operator["semanticRole"],"actualTransitionNegated":polarity["negative"],"originalPredicateConceptEvidence":operator,"originalAccessDimensionEvidence":dimension,"actualAccessRoleRecovery":recovered_role,"actualOriginalOwnerRole":actor,"originalLocalPolarityEvidence":polarity,"resourceSurface":surface,"actualResourceHead":word(resource_node),"actualResourceLemmas":concepts.forms,"actualResourceConcepts":concepts.senses,"actualResourceModifiers":role_signature(nodes,&resource_ids,resource),"sourceRoleIdentityNotWorldOccurrence":true,"externalEffectsAuthorized":false}));
+  // Keep exact predicate-level attachments that the access-state
+  // representation does not model. A distant correction is not allowed
+  // to erase a different time, condition, embedded event or adjunct.
+  let actor_ids=[&actor["actualSourceSubject"],&actor["actualSourceSubjectClitic"]].into_iter().filter_map(id).collect::<BTreeSet<_>>();
+  let negatives=polarity["actualLocalNegationTokens"].as_array().into_iter().flatten().filter_map(id).collect::<BTreeSet<_>>();
+  let extras=children(nodes,v).filter(|n|id(n).is_some_and(|i|!actor_ids.contains(&i)&&!negatives.contains(&i)&&i!=access_id&&!resource_ids.contains(&i))&&!matches!(role(n),"aux"|"punct"|"cc"|"discourse"))
+    .filter_map(|n|span(n).map(|p|json!({"actualOriginalScopeSpan":p,"actualSourceAttachment":n}))).collect::<Vec<_>>();
+  let matrix=verb["head"]==0||role(verb)=="root";
+  // Compare only the actual shared morphological time/mood evidence;
+  // unresolved cross-language tense and aspect are not event identity.
+  let time_scope=std::iter::once(verb).chain(children(nodes,v).filter(|n|role(n)=="aux"))
+   .flat_map(|n|tag(n).split('|')).filter(|f|f.starts_with("Tense=")||f.starts_with("Mood=")||f.starts_with("Aspect=")).map(str::to_owned).collect::<BTreeSet<_>>();
+  out.push(json!({"actualOriginalScenarioTimeFeatures":time_scope,"actualOriginalScenarioUnmodeledPredicateAttachments":extras,"actualOriginalScenarioMatrixPredicate":matrix,"originalOwnerSource":s.source,"sourceLanguage":model.language,"originalClauseSpan":[s.source_text_origin_offset.saturating_add(offset as u64),s.source_text_origin_offset.saturating_add((offset+text.len())as u64)],"originalClauseText":text,"originalClauseSha256":sha(text),"actualOriginalPredicateSpan":predicate_span,"actualAccessRoleSpan":access_span,"actualResourceHeadSpan":resource_span,"actualStateDimension":"access-authorization","actualTransitionKind":operator["semanticRole"],"actualTransitionNegated":polarity["negative"],"originalPredicateConceptEvidence":operator,"originalAccessDimensionEvidence":dimension,"actualAccessRoleRecovery":recovered_role,"actualOriginalOwnerRole":actor,"originalLocalPolarityEvidence":polarity,"resourceSurface":surface,"actualResourceHead":word(resource_node),"actualResourceLemmas":concepts.forms,"actualResourceConcepts":concepts.senses,"actualResourceModifiers":role_signature(nodes,&resource_ids,resource),"sourceRoleIdentityNotWorldOccurrence":true,"externalEffectsAuthorized":false}));
  }
  Ok(out)
 }
 fn transition_key(r:&Value)->String{json!([r["actualOriginalPredicateSpan"],r["actualAccessRoleSpan"],r["actualResourceHeadSpan"],r["actualTransitionKind"],r["actualTransitionNegated"],r["actualResourceModifiers"]]).to_string()}
+/// Competing structural readings with the same already modeled transition
+/// may disagree about independent scope. Keep every observed attachment and
+/// do not qualify a distant correction when any reading loses matrix scope.
+fn merge_transition_scope(rows:&mut BTreeMap<String,Value>,row:Value){
+ let key=transition_key(&row);
+ if let Some(old)=rows.get_mut(&key){
+  let all_matrix=old["actualOriginalScenarioMatrixPredicate"]==true&&row["actualOriginalScenarioMatrixPredicate"]==true;
+  old["actualOriginalScenarioMatrixPredicate"]=json!(all_matrix);
+  if old["actualOriginalScenarioTimeFeatures"]!=row["actualOriginalScenarioTimeFeatures"]{old["actualOriginalScenarioTimeFeatures"]=Value::Null;}
+  if let Some(extras)=old["actualOriginalScenarioUnmodeledPredicateAttachments"].as_array_mut(){
+   for x in row["actualOriginalScenarioUnmodeledPredicateAttachments"].as_array().into_iter().flatten(){if !extras.contains(x){extras.push(x.clone());}}
+  }
+ }else{rows.insert(key,row);}
+}
+
 fn original_transition_possible(s:&Interaction,plan:&Value,grant:&Value,c:&AtomicBool,lex:&mut Lexicon)->Result<bool,String>{
  let contract=&plan["actualOriginalRequestContract"];let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);if rows.is_empty(){return Ok(true);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);for lang in dialogue::scenario_language_candidates(s,grant)?{let Some(model)=pack_model(&lang,memory)?else{continue;};
@@ -153,9 +180,9 @@ fn acquire(s:&Interaction,grant:&Value,c:&AtomicBool,lex:&mut Lexicon)->Result<V
    let mut has_dimension=false;for n in direct["tokens"].as_array().into_iter().flatten().filter(|n|word(n).chars().filter(|v|v.is_alphabetic()).count()>=3){let mut projected=n.clone();projected["partOfSpeech"]=json!("NOUN");if lex.operator(model,&projected,"access-dimension",c)?.is_some(){has_dimension=true;break;}}
    if !has_dimension{continue;}
    let mut variants=BTreeMap::<String,Value>::new();let first=transitions(s,text,*a,model,&direct,lex,c)?;
-   for row in first{variants.entry(transition_key(&row)).or_insert(row);}
+   for row in first{merge_transition_scope(&mut variants,row);}
    let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,text,4,6,memory/4,c)?;
-   for g in lattice["hypotheses"].as_array().into_iter().flatten(){for row in transitions(s,text,*a,model,&g["graph"],lex,c)?{variants.entry(transition_key(&row)).or_insert(row);}}
+   for g in lattice["hypotheses"].as_array().into_iter().flatten(){for row in transitions(s,text,*a,model,&g["graph"],lex,c)?{merge_transition_scope(&mut variants,row);}}
    // Distinct resource, predicate or polarity readings at the same
    // original occurrence cannot become a state update.
    let mut groups=BTreeMap::<String,Vec<Value>>::new();for row in variants.into_values(){groups.entry(row["actualOriginalPredicateSpan"].to_string()).or_default().push(row);}
@@ -178,10 +205,11 @@ fn pins(s:&Interaction)->Result<Vec<Value>,String>{
  Ok(s.evidence.explanatory_prose_documents()?.as_array().into_iter().flatten().map(|d|json!({"sourceRoot":d["sourceId"],"sourceSha256":d["sourceSha256"],"sourceScopeDigest":d["sourceScopeDigest"]})).collect())
 }
 fn digest_record(row:&Value)->Result<String,String>{let mut body=row.clone();if let Some(o)=body.as_object_mut(){o.remove("digest");}digest("control.source-document-hypothetical-state",&body)}
-fn live_record(s:&Interaction,pins:&[Value])->Option<Value>{
- let rows=s.discourse[FIELD].as_array()?;
- let prior=dialogue::scenario_latest_source(s)?;
- rows.iter().find(|r|r["schema"]==SCHEMA&&r["latestOwnerSource"]==prior&&r["digest"].as_str()==digest_record(r).ok().as_deref()&&r["sourcePins"].as_array().is_some_and(|old|old.len()==pins.len()&&old.iter().all(|v|pins.contains(v)))).cloned()
+fn live_records(s:&Interaction,pins:&[Value])->Vec<Value>{
+ let immediate=dialogue::scenario_latest_source(s);
+ let retained=dialogue::scenario_retained_sources(s);
+ s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|r["schema"]==SCHEMA&&r["digest"].as_str()==digest_record(r).ok().as_deref()&&r["sourcePins"].as_array().is_some_and(|old|old.len()==pins.len()&&old.iter().all(|v|pins.contains(v)))&&
+ r["latestOwnerSource"].as_str().is_some_and(|v|immediate.as_deref()==Some(v)||retained.contains(v))).cloned().collect()
 }
 fn seal(mut row:Value)->Result<Value,String>{row["digest"]=json!(digest_record(&row)?);Ok(row)}
 fn current_state(transitions:&[Value])->Vec<Value>{
@@ -201,6 +229,67 @@ fn apply_revision(previous:&[Value],current:&[Value])->Option<(Vec<Value>,Vec<Va
  let mut next=unchanged.clone();
  for r in current.iter().filter(|r|r["actualTransitionNegated"]==false){if next.iter().any(|old|concepts_match(old,r)){return None;}next.push(r.clone());}
  Some((next,revisions,unchanged))
+}
+type Revised=(Vec<Value>,Vec<Value>,Vec<Value>);
+fn independently_unscoped(row:&Value,marker:Option<&Value>,offset:u64)->bool{
+ if row["actualOriginalScenarioMatrixPredicate"]!=true{return false;}
+ row["actualOriginalScenarioUnmodeledPredicateAttachments"].as_array().is_some_and(|rows|rows.iter().all(|r|{
+  let Some(marker)=marker else{return false;};
+  let Some(a)=marker["originalMarkerSpan"][0].as_u64().and_then(|a|offset.checked_add(a))else{return false;};
+  let Some(b)=marker["originalMarkerSpan"][1].as_u64().and_then(|b|offset.checked_add(b))else{return false;};
+  r["actualOriginalScopeSpan"][0].as_u64().zip(r["actualOriginalScopeSpan"][1].as_u64()).is_some_and(|(x,y)|a<=x&&y<=b)
+ }))
+}
+/// Admit one source-qualified original scenario, not the most convenient
+/// stored interpretation. Distant targets require an independently
+/// understood explicit repair operator and no abandoned temporal/adjunct
+/// scope. Older receipts lacking the latter proof retain immediate behavior.
+fn select_revision(records:&[Value],immediate:Option<&str>,changes:&[Value],marker:Option<&Value>,offset:u64)->Option<(Value,Revised,Value)>{
+ if let Some(prior)=records.iter().find(|r|r["latestOwnerSource"].as_str()==immediate){
+  if let Some(revised)=prior["activeScenarioTransitions"].as_array().and_then(|old|apply_revision(old,changes)){
+   return Some((prior.clone(),revised,json!({"actualImmediateOriginalSource":true})));
+  }
+ }
+ let marker=marker?;
+ if marker["actualExplicitCorrectionConcept"]!=true{return None;}
+ let mut matches=Vec::new();
+ for prior in records{
+  if prior["latestOwnerSource"].as_str()==immediate{continue;}
+  let Some(revised)=prior["activeScenarioTransitions"].as_array().and_then(|old|apply_revision(old,changes))else{continue;};
+  matches.push((prior,revised));
+ }
+ // Even a scope-unqualified candidate competes with the others. Never
+ // select one by simply discarding the historical uncertainty.
+ if matches.len()!=1{return None;}
+ let (prior,revised)=matches.pop()?;
+ if revised.1.iter().any(|r|{
+  let old=&r["actualPriorScenarioTransition"];let new=&r["actualOwnerNegationCorrection"];
+  !independently_unscoped(old,None,offset)||!independently_unscoped(new,Some(marker),offset)||
+  old["actualOriginalScenarioTimeFeatures"].as_array().is_none_or(Vec::is_empty)||old["actualOriginalScenarioTimeFeatures"]!=new["actualOriginalScenarioTimeFeatures"]
+ }){return None;}
+ Some((prior.clone(),revised,json!({"actualImmediateOriginalSource":false,"actualOriginalRevisionMarker":marker,"actualExactSameDocumentPinsRevalidated":true,"actualOriginalRetainedConversationSourceSelected":prior["latestOwnerSource"],"actualDistantScenarioUniquelyMatched":true,"actualOriginalTimeFeaturesCompared":true})))
+}
+/// A specialist's successful state correction cannot silently satisfy
+/// independent requests it never interpreted. Reuse the common original
+/// structural obligation contract and exact original predicate positions.
+fn correction_only_covers_original(s:&mut Interaction,changes:&[Value],language:&str,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if spans(&s.text).iter().any(|(a,b)|s.text.get(*a..*b).is_some_and(|v|v.ends_with(['?','？']))){return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let Some(model)=pack_model(language,memory)?else{return Ok(false);};
+ let contract=super::source_requested_operation::request_contract(s,model,memory,c)?;
+ Ok(terminal_source_scope_covered(&contract,&s.text,s.source_text_origin_offset,changes))
+}
+fn terminal_source_scope_covered(contract:&Value,text:&str,offset:u64,changes:&[Value])->bool{
+ let sha=asterion_store::persistence::hash(text.as_bytes());
+ if contract["originalSha256"]!=sha||contract["originalStructuralScopeGraph"]["originalSourceSha256"]!=sha||
+ contract["originalStructuralScopeGraph"]["exactTokenWitnessesPreserved"]!=true||contract["actualFullLinguisticScopeNotClaimedByPrefix"]==true||
+ contract["originalStructuralScopeGraph"]["actualStructuralDemandSkeleton"].as_array().is_some_and(|v|!v.is_empty())||
+ contract["actualOriginalRequestSentenceSegments"].as_array().into_iter().flatten().any(|r|r["questionPunctuation"]==true){return false;}
+ let Some(rows)=contract["candidateObligations"].as_array()else{return false;};
+ let primary=rows.iter().filter(|r|super::source_requested_operation::primary_scope(r,rows)).collect::<Vec<_>>();
+ if primary.is_empty()||primary.iter().any(|r|r["directiveMorphology"]==true){return false;}
+ primary.iter().all(|r|r["predicateSpan"][0].as_u64().zip(r["predicateSpan"][1].as_u64()).and_then(|(a,b)|offset.checked_add(a).zip(offset.checked_add(b))).is_some_and(|(a,b)|changes.iter().any(|change|change["actualOriginalPredicateSpan"]==json!([a,b]))))
+ &&spans(text).iter().all(|(a,b)|changes.iter().any(|r|r["originalClauseSpan"]==json!([offset.saturating_add(*a as u64),offset.saturating_add(*b as u64)])))
 }
 fn receipt_valid(r:&Value,docs:&Value)->bool{
  let Some((a,b))=r["exactSourceByteSpan"][0].as_u64().zip(r["exactSourceByteSpan"][1].as_u64())else{return false;};
@@ -292,13 +381,20 @@ fn assess_core(s:&mut Interaction,plan:&Value,grant:&Value,c:&AtomicBool,correct
  if !spans(&s.text).iter().any(|(a,b)|s.text.get(*a..*b).is_some_and(|v|!v.ends_with(['?','？']))){return Ok(empty());}
  let source_pins=pins(s)?;if source_pins.is_empty(){return Ok(empty());}
  let docs=s.evidence.explanatory_prose_documents()?;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(empty());}
- let previous=live_record(s,&source_pins);if correction_only&&previous.is_none(){return Ok(empty());}let mut lex=Lexicon::new(memory/2);if !correction_only&&!original_transition_possible(s,plan,grant,c,&mut lex)?{return Ok(empty());}let changes=acquire(s,grant,c,&mut lex)?;if changes.is_empty(){return Ok(empty());}
+ let records=live_records(s,&source_pins);if correction_only&&records.is_empty(){return Ok(empty());}let mut lex=Lexicon::new(memory/2);if !correction_only&&!original_transition_possible(s,plan,grant,c,&mut lex)?{return Ok(empty());}let changes=acquire(s,grant,c,&mut lex)?;if changes.is_empty(){return Ok(empty());}
  let language=changes[0]["sourceLanguage"].as_str().unwrap_or("en").to_owned();
  let correction=changes.iter().any(|r|r["actualTransitionNegated"]==true);if correction_only&&!correction{return Ok(empty());}
+ // Interrogative or independently ordered content continues through
+ // finish_scoped/common objective handling, rather than a terminal correction.
+ if correction_only&&!correction_only_covers_original(s,&changes,&language,grant,c)?{return Ok(empty());}
+ let immediate=dialogue::scenario_latest_source(s);
+ let marker=if correction&&records.iter().any(|r|r["latestOwnerSource"].as_str()!=immediate.as_deref()){dialogue::scenario_explicit_revision_marker(s,&language,grant,c)?}else{None};
+ let mut previous=None;let mut target_receipt=Value::Null;
  let(states,revisions,unchanged,original_source,original_text)=if correction{
-  let Some(prior)=previous.as_ref()else{return Ok(empty());};let Some(old)=prior["activeScenarioTransitions"].as_array()else{return Ok(empty());};
-  let Some((next,revisions,unchanged))=apply_revision(old,&changes)else{return Ok(empty());};
-  (next,revisions,unchanged,prior["originalOwnerSource"].clone(),prior["originalScenarioText"].clone())
+  let Some((prior,(next,revisions,unchanged),receipt))=select_revision(&records,immediate.as_deref(),&changes,marker.as_ref(),s.source_text_origin_offset)else{return Ok(empty());};
+  let original_source=prior["originalOwnerSource"].clone();let original_text=prior["originalScenarioText"].clone();
+  previous=Some(prior);target_receipt=receipt;
+  (next,revisions,unchanged,original_source,original_text)
  }else{let states=current_state(&changes);if states.is_empty(){return Ok(empty());}let mut conflicting=false;for (i,a) in states.iter().enumerate(){if states.iter().skip(i+1).any(|b|concepts_match(a,b)&&a["actualTransitionKind"]!=b["actualTransitionKind"]){conflicting=true;break;}}if conflicting{return Ok(empty());}(states,vec![],vec![],json!(s.source),json!(s.text))};
  let mut relevant_states=states.clone();if let Some(prior)=previous.as_ref().filter(|_|correction){relevant_states.extend(prior["activeScenarioTransitions"].as_array().into_iter().flatten().cloned());}
  let mut requirements=previous.as_ref().filter(|_|correction).and_then(|r|r["retainedSourceRequirements"].as_array()).into_iter().flatten().filter(|r|receipt_valid(r,&docs)).cloned().collect::<Vec<_>>();
@@ -308,7 +404,7 @@ fn assess_core(s:&mut Interaction,plan:&Value,grant:&Value,c:&AtomicBool,correct
  if narrative.is_empty(){return Ok(empty());}
  let mut source_roots=source_pins.iter().filter_map(|r|r["sourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();source_roots.insert(s.source.clone());if let Some(v)=original_source.as_str(){source_roots.insert(v.into());}
  if let Some(prior)=previous.as_ref().filter(|_|correction){source_roots.extend(prior["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
- let row=seal(json!({"schema":SCHEMA,"originalOwnerSource":original_source,"originalScenarioText":original_text,"latestOwnerSource":s.source,"latestOwnerCorrectionText":if correction{json!(s.text)}else{Value::Null},"sourcePins":source_pins,"sourceRoots":source_roots,"activeScenarioTransitions":states,"actualScenarioRevisions":revisions,"actualUnchangedScenarioTransitions":unchanged,"retainedSourceRequirements":requirements,"hypotheticalStateNotDeviceState":true,"sourcePermissionRevalidated":true,"worldStateModified":false,"externalEffectsAuthorized":false}))?;
+ let row=seal(json!({"schema":SCHEMA,"originalOwnerSource":original_source,"originalScenarioText":original_text,"latestOwnerSource":s.source,"latestOwnerCorrectionText":if correction{json!(s.text)}else{Value::Null},"sourcePins":source_pins,"sourceRoots":source_roots,"activeScenarioTransitions":states,"actualScenarioRevisions":revisions,"actualScenarioCorrectionSourceSelection":target_receipt,"actualUnchangedScenarioTransitions":unchanged,"retainedSourceRequirements":requirements,"hypotheticalStateNotDeviceState":true,"sourcePermissionRevalidated":true,"worldStateModified":false,"externalEffectsAuthorized":false}))?;
  let mut ledger=s.discourse[FIELD].as_array().cloned().unwrap_or_default();ledger.retain(|v|v["originalOwnerSource"]!=row["originalOwnerSource"]);ledger.insert(0,row.clone());ledger.truncate(4);
  if !crate::cognition::workspace::serialized_extent(&ledger).is_ok_and(|n|n<=128<<10){return Ok(empty());}s.discourse[FIELD]=json!(ledger);
  Ok(json!({"actualScenarioInterpretationEstablished":true,"actualSourceScenarioState":row,"actualOwnerScenarioCorrectionApplied":correction,"actualCurrentScenarioLanguage":language,"actualScenarioConsequences":narrative,"originalSourceEvidenceOnly":true,"sourceCoverageComplete":false,"worldStateModified":false,"externalEffectsAuthorized":false}))
@@ -319,7 +415,9 @@ pub(super) fn assess(s:&mut Interaction,plan:&Value,grant:&Value,c:&AtomicBool)-
 /// grammatical negation candidate. This avoids re-reading unrelated source
 /// paragraphs, and leaves ordinary owner assertions to the usual runtime.
 pub(super) fn correct_first(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
- if !s.meaning.is_null()||!s.discourse[FIELD].is_array()||!s.text.split(|ch:char|!ch.is_alphabetic()).any(|v|matches!(v.to_lowercase().as_str(),"not"|"no"|"n"|"pas"|"ne"|"jamais"|"nicht"|"kein"|"keine")){return Ok(false);}
+ if !s.meaning.is_null()||!s.discourse[FIELD].is_array()||
+ spans(&s.text).iter().any(|(a,b)|s.text.get(*a..*b).is_some_and(|v|v.ends_with(['?','？'])))||
+ !s.text.split(|ch:char|!ch.is_alphabetic()).any(|v|matches!(v.to_lowercase().as_str(),"not"|"no"|"n"|"pas"|"ne"|"jamais"|"nicht"|"kein"|"keine")){return Ok(false);}
  let assessment=assess_core(s,&Value::Null,grant,c,true)?;
  if assessment["actualOwnerScenarioCorrectionApplied"]!=true{return Ok(false);}
  let row=&assessment["actualSourceScenarioState"];let text=assessment["actualScenarioConsequences"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n\n");

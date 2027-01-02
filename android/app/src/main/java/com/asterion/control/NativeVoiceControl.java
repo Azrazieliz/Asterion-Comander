@@ -20,7 +20,7 @@ final class NativeVoiceControl {
         Context owner = context.getApplicationContext();
         Handler main = new Handler(Looper.getMainLooper());
         NativeVoiceRuntime runtime = new NativeVoiceRuntime(new NativeVoiceKernelEngine(),
-            new CanonicalDialogue(owner,null,capture), capture,
+            new CanonicalDialogue(owner,null,capture,listener), capture,
             (rate, channels, maximumFrames) -> new NativeVoiceAudioTrack(rate, channels, maximumFrames, output),
             listener, action -> {
                 if (!main.post(action)) throw new java.util.concurrent.RejectedExecutionException("Voice callback looper stopped");
@@ -30,11 +30,11 @@ final class NativeVoiceControl {
     }
     static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener){
-        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext(),null,capture));
+        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext(),null,capture,listener));
     }
     static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,ElysiumVoiceCandidate selected){
-        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext(),AssistantSession.INSTANCE.conversation,capture),selected);
+        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext(),AssistantSession.INSTANCE.conversation,capture,listener),selected);
     }
     static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeVoiceRuntime.Dialogue dialogue){
@@ -56,8 +56,9 @@ final class NativeVoiceControl {
         if(continuous)engine.withForegroundContinuousTiming();
         if(source!=null)engine.withExplicitSynthesisCandidate(source);
         if(readings!=null)engine.withForegroundDialogueReadings(readings);
+        NativeVoiceDeviceRoute.Selection routes=capture instanceof NativeVoiceMicrophone.TurnCapture exact?exact.routes():NativeVoiceDeviceRoute.Selection.SYSTEM;routes.validate(owner);
         NativeVoiceRuntime runtime=new NativeVoiceRuntime(engine,
-            dialogue,capture,(rate,channels,frames)->new NativeVoiceAudioTrack(rate,channels,frames,null),
+            dialogue,capture,(rate,channels,frames)->new NativeVoiceAudioTrack(rate,channels,frames,NativeVoiceDeviceRoute.resolve(owner,routes.output())),
             listener,action->{if(!main.post(action))throw new java.util.concurrent.RejectedExecutionException("Voice callback looper stopped");});
         refreshMicrophonePermission(owner,runtime);
         return runtime;
@@ -69,7 +70,7 @@ final class NativeVoiceControl {
     static NativeVoiceRuntime acceptedContinuous(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,AssistantConversation expected,ElysiumVoiceCandidate selected){
         if(expected==null)throw new IllegalArgumentException("Continuous voice requires one exact canonical conversation");
-        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext(),expected,capture),selected,true);
+        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext(),expected,capture,listener),selected,true);
     }
     static NativeVoiceRuntime acceptedWake(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeWakeGate wake){
@@ -77,7 +78,7 @@ final class NativeVoiceControl {
     }
     static NativeVoiceRuntime acceptedWake(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeWakeGate wake,ElysiumVoiceCandidate selected){
-        return accepted(context,binding,capture,listener,wake.guard(new CanonicalDialogue(context.getApplicationContext(),AssistantSession.INSTANCE.conversation)),selected);
+        return accepted(context,binding,capture,listener,wake.guard(new CanonicalDialogue(context.getApplicationContext(),AssistantSession.INSTANCE.conversation,null,listener)),selected);
     }
     /** Separate synthesis-only host. It cannot admit recording, microphone
      * access or a canonical dialogue; it does not request audio focus. */
@@ -86,6 +87,10 @@ final class NativeVoiceControl {
         return readback(context,pin,null,listener);
     }
     static NativeVoiceRuntime readback(Context context,ControlCognitionRuntime.ReadingPin pin,ElysiumVoiceCandidate selected,NativeVoiceRuntime.Listener listener){
+        return readback(context,pin,selected,listener,null);
+    }
+    static NativeVoiceRuntime readback(Context context,ControlCognitionRuntime.ReadingPin pin,ElysiumVoiceCandidate selected,NativeVoiceRuntime.Listener listener,NativeVoiceDeviceRoute.Pin output){
+        if(output!=null)NativeVoiceDeviceRoute.resolve(java.util.Objects.requireNonNull(context),output);
         Handler main=new Handler(Looper.getMainLooper());
         NativeVoiceKernelEngine engine=new NativeVoiceKernelEngine().withForegroundPronunciationConsent();
         if(selected!=null)engine.withExplicitSynthesisCandidate(selected);
@@ -107,7 +112,7 @@ final class NativeVoiceControl {
         return new NativeVoiceRuntime(engine,new NativeVoiceRuntime.Dialogue(){
             @Override public boolean submit(long epoch,String text,String language,Reply reply){return false;}
             @Override public void cancel(long epoch){}
-        },epoch->{},(rate,channels,frames)->new NativeVoiceAudioTrack(rate,channels,frames,null),
+        },epoch->{},(rate,channels,frames)->new NativeVoiceAudioTrack(rate,channels,frames,output==null?null:NativeVoiceDeviceRoute.resolve(context,output)),
             listener,action->{if(!main.post(action))throw new java.util.concurrent.RejectedExecutionException("Voice callback looper stopped");});
     }
     /** Call on permission result, foreground return, and observed revocation. */
@@ -120,12 +125,12 @@ final class NativeVoiceControl {
         private final Context context;
         private final AssistantConversation expected;
         private final NativeVoiceMicrophone.TurnCapture capture;
+        private final CanonicalVoiceDelivery.Surface presentation;
         private NativeConversationAcousticSource.Lease acceptedSource;
         private long currentEpoch;
         private void retireAcoustic(){NativeConversationAcousticSource.Lease old=acceptedSource;acceptedSource=null;if(old!=null)old.close();}
 
-        CanonicalDialogue(Context context,AssistantConversation expected){this(context,expected,null);}
-        CanonicalDialogue(Context context,AssistantConversation expected,NativeVoiceRuntime.Capture capture){this.context=context;this.expected=expected;this.capture=capture instanceof NativeVoiceMicrophone.TurnCapture exact?exact:null;}
+        CanonicalDialogue(Context context,AssistantConversation expected,NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener){this.context=context;this.expected=expected;this.capture=capture instanceof NativeVoiceMicrophone.TurnCapture exact?exact:null;this.presentation=listener instanceof CanonicalVoiceDelivery.Surface visible?visible:null;}
         @Override public boolean submit(long epoch,NativeVoiceRuntime.Recognition recognition,Reply reply){
             retireAcoustic();NativeVoiceMicrophone.AcceptedPcmReceipt pcm=capture==null?null:capture.takeSourceReceipt(epoch);
             if(pcm!=null&&recognition.acquired()&&recognition.finalSegment()&&recognition.nativeSource()!=null)acceptedSource=new NativeConversationAcousticSource.Lease(pcm,recognition);
@@ -137,6 +142,9 @@ final class NativeVoiceControl {
             currentEpoch = epoch;
             boolean submitted=assistant.submit(context,text,language,acceptedSource,new VoiceNativeAssistant.Listener() {
                 @Override public void accepted() {}
+                @Override public boolean wantsPresentation(){return presentation!=null;}
+                @Override public boolean presented(CanonicalVoiceDelivery.Presentation actual){return currentEpoch==epoch&&presentation!=null&&presentation.presentCanonical(epoch,actual);}
+                @Override public void presentationOnly(){if(currentEpoch!=epoch)return;currentEpoch=0;retireAcoustic();reply.presentationOnly();}
                 @Override public void completed(String answer, boolean reviewRequired) {
                     completed(answer,reviewRequired,"",null,false);
                 }

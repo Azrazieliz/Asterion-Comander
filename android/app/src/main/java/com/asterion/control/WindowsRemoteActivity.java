@@ -78,6 +78,10 @@ public final class WindowsRemoteActivity extends Activity {
   private int[] gestureStart;
   private float gestureX,gestureY;
   private int gestureMode;
+  private double precisionScale;
+  private boolean precisionMoved;
+  private DesktopCursorFrame.Position precisionTarget;
+  private final android.graphics.Paint cursorPaint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
   private final DesktopViewport viewport=new DesktopViewport();
   private boolean multiTouch=false;
   private float pinchX,pinchY,pinchSpan;
@@ -85,7 +89,15 @@ public final class WindowsRemoteActivity extends Activity {
   private EditText quickText;
   private Button quickSend,quickClipboard;
   private long draftRevision=0;
-  private boolean draftHasNul;
+  private record PreparedDraft(DesktopTextDraft draft,DesktopUtf8Draft.Extent extent){}
+  private final AtomicLong draftPreparationEpoch=new AtomicLong();
+  private final ExecutorService textPreparation=Executors.newSingleThreadExecutor(r->{
+    Thread thread=new Thread(r,"asterion-desktop-text-preparation");thread.setDaemon(true);return thread;
+  });
+  private PreparedDraft preparedDraft;
+  private Future<?> draftPreparationTask;
+  private boolean invalidDraft;
+  private final Runnable prepareDraftLater=()->prepareDraft(draftPreparationEpoch.get(),true);
 
   private int dp(float value){return DesignSystem.dp(this,value);}
   private LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setGravity(Gravity.CENTER_VERTICAL);return r;}
@@ -132,9 +144,11 @@ public final class WindowsRemoteActivity extends Activity {
     status.setPadding(dp(7),dp(9),dp(7),dp(9));root.addView(status);
     selector=new Spinner(this);selector.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,10));
     root.addView(selector,new LinearLayout.LayoutParams(-1,dp(46)));
-    image=new ImageView(this);image.setBackground(DesignSystem.shape(this,0xFF080B10,DesignSystem.EDGE,16));
+    image=new ImageView(this){
+      @Override protected void onDraw(android.graphics.Canvas canvas){super.onDraw(canvas);drawWindowsCursor(canvas);}
+    };image.setBackground(DesignSystem.shape(this,0xFF080B10,DesignSystem.EDGE,16));
     image.setClipToOutline(true);image.setScaleType(ImageView.ScaleType.MATRIX);
-    image.setContentDescription("Live Windows screen. Pinch to zoom and use two fingers to pan. Choose a pointer mode for click, hover or targeted scrolling.");
+    image.setContentDescription("Live Windows screen. Pinch to zoom and use two fingers to pan. Choose a pointer mode for click, hover, targeted scrolling or precision relative movement.");
     LinearLayout.LayoutParams displayParams=new LinearLayout.LayoutParams(-1,0,1);
     displayParams.setMargins(0,dp(8),0,0);root.addView(image,displayParams);
     image.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{if(r-l!=orr-ol||b-t!=ob-ot){gestureStart=null;updateViewport();}});
@@ -193,8 +207,8 @@ public final class WindowsRemoteActivity extends Activity {
     quickSend.setBackground(DesignSystem.gradient(this,0xFF6546C7,0xFF357CA6,12));
     quickText.addTextChangedListener(new TextWatcher(){
       public void beforeTextChanged(CharSequence value,int start,int count,int after){}
-      public void onTextChanged(CharSequence value,int start,int before,int count){draftRevision++;draftHasNul=android.text.TextUtils.indexOf(value,'\0')>=0;refreshQuickComposer();}
-      public void afterTextChanged(Editable value){}
+      public void onTextChanged(CharSequence value,int start,int before,int count){draftRevision++;}
+      public void afterTextChanged(Editable value){scheduleDraftPreparation();}
     });
     composer.addView(footer);root.addView(composer,new LinearLayout.LayoutParams(-1,-2));
     if(previous!=null){quickText.setText(previous.draft());quickText.setSelection(quickText.length());draftRevision=previous.revision();}
@@ -216,23 +230,26 @@ public final class WindowsRemoteActivity extends Activity {
 
   @Override public Object onRetainNonConfigurationInstance(){
     Connection connection=current;
-    return new ViewContinuity(sessionWindows,sessionPhone,sessionOrigin,selectedMonitor,quickText.getText().toString(),draftRevision,
+    PreparedDraft prepared=currentPreparedDraft();
+    String retainedDraft=prepared==null?quickText.getText().toString():prepared.draft().value;
+    return new ViewContinuity(sessionWindows,sessionPhone,sessionOrigin,selectedMonitor,retainedDraft,draftRevision,
       uncertainInput||connection!=null&&connection.pending!=null,tapMode,explicitReconnectRequired,viewContinuity.snapshot());
   }
   @Override protected void onResume(){
-    super.onResume();visible=true;
+    super.onResume();visible=true;scheduleDraftPreparation();
     if(!explicitReconnectRequired&&sessionWindows.isEmpty()&&sessionPhone.isEmpty())loadMonitors();
     else{retry.reset();maintainSession();}
     ui.removeCallbacks(watchdog);ui.post(watchdog);
   }
   @Override protected void onPause(){
-    visible=false;generation++;ui.removeCallbacks(watchdog);stopCurrent();super.onPause();
+    visible=false;invalidateDraftPreparation();generation++;ui.removeCallbacks(watchdog);stopCurrent();super.onPause();
   }
   @Override protected void onDestroy(){
     authorityEpoch.incrementAndGet();
     if(pcPrefs!=null)pcPrefs.unregisterOnSharedPreferenceChangeListener(authorityChanged);
     if(agentPrefs!=null)agentPrefs.unregisterOnSharedPreferenceChangeListener(authorityChanged);
-    inventory.shutdownNow();ui.removeCallbacksAndMessages(null);stopCurrent();super.onDestroy();
+    invalidateDraftPreparation();textPreparation.shutdownNow();inventory.shutdownNow();
+    ui.removeCallbacksAndMessages(null);stopCurrent();super.onDestroy();
   }
   private String savedPc(){return pcPrefs.getString("token","");}
   private String savedPhone(){return agentPrefs.getString("token","");}
@@ -436,8 +453,8 @@ public final class WindowsRemoteActivity extends Activity {
     String label(){return (index==0?"All displays":"Display "+index)+" · "+width+" × "+height;}
   }
   private static final class FrameData {
-    final long id,received;final Bitmap bitmap;
-    FrameData(long id,Bitmap bitmap){this.id=id;this.bitmap=bitmap;received=SystemClock.elapsedRealtime();}
+    final long id,received;final Bitmap bitmap;final DesktopCursorFrame.Position cursor;
+    FrameData(long id,Bitmap bitmap,DesktopCursorFrame.Position cursor){this.id=id;this.bitmap=bitmap;this.cursor=cursor;received=SystemClock.elapsedRealtime();}
   }
 
   private final class Connection {
@@ -450,11 +467,11 @@ public final class WindowsRemoteActivity extends Activity {
     volatile boolean closed=false;
     volatile String pending=null;
     volatile DesktopTextDraft pendingDraft;
-    volatile String pendingTextDigest;volatile long pendingTextBytes;
+    volatile String pendingTextDigest;volatile long pendingTextBytes,pendingTextCharacters;
     volatile boolean pendingClipboard;
     volatile long pendingFrameId,afterInputFloor;
     volatile boolean waitingPostInput;
-    boolean bound=false,postInputFrame=false;volatile boolean textStream=false,clipboardWrite=false;long lastSequence=0;
+    boolean bound=false,postInputFrame=false;volatile boolean textStream=false,clipboardWrite=false,cursorFrame=false;long lastSequence=0;
     final long openedAt=SystemClock.elapsedRealtime();
     volatile long lastFrameAt=0;
     volatile double decodeScreenScale=0;
@@ -551,12 +568,12 @@ public final class WindowsRemoteActivity extends Activity {
           if(frame.opcode==1){
             JSONObject event=new JSONObject(new String(frame.payload,StandardCharsets.UTF_8));
             String type=event.optString("type","");
-            if("stream_binding".equals(type)&&!bound&&monitor.matches(event.getJSONObject("monitor"))){bound=true;textStream=event.optBoolean("text_stream_v1",false);clipboardWrite=textStream&&Boolean.TRUE.equals(event.opt("clipboard_write_v1"));postInputFrame=Boolean.TRUE.equals(event.opt("post_input_frame_v1"));ui.post(()->refreshQuickComposer());continue;}
+            if("stream_binding".equals(type)&&!bound&&monitor.matches(event.getJSONObject("monitor"))){bound=true;textStream=event.optBoolean("text_stream_v1",false);clipboardWrite=textStream&&Boolean.TRUE.equals(event.opt("clipboard_write_v1"));postInputFrame=Boolean.TRUE.equals(event.opt("post_input_frame_v1"));cursorFrame=Boolean.TRUE.equals(event.opt("cursor_frame_v1"));ui.post(()->refreshQuickComposer());continue;}
             if("input_ack".equals(type)){
               String id=event.getString("id");Object ok=event.opt("ok");
               if(!(ok instanceof Boolean)||!id.equals(pending))throw new IOException("Unmatched input acknowledgement");
               final boolean clipboard=pendingClipboard;
-              final boolean applied=(Boolean)ok&&(!textStream||pendingDraft==null||(pendingTextDigest!=null&&pendingTextDigest.equals(event.optString("text_sha256"))&&pendingTextBytes==event.optLong("text_bytes",-1)&&pendingDraft.value.codePointCount(0,pendingDraft.value.length())==event.optLong("requested_characters",-1)))&&
+              final boolean applied=(Boolean)ok&&(!textStream||pendingDraft==null||(pendingTextDigest!=null&&pendingTextDigest.equals(event.optString("text_sha256"))&&pendingTextBytes==event.optLong("text_bytes",-1)&&pendingTextCharacters==event.optLong("requested_characters",-1)))&&
                 (!clipboard||pendingDraft!=null&&Boolean.TRUE.equals(event.opt("clipboard_write_admitted"))&&Boolean.FALSE.equals(event.opt("clipboard_readback_verified"))&&pendingDraft.value.length()==event.optLong("clipboard_utf16_units",-1));
               if(applied){
                 // The worker floor is ordered with the wire frames. It does
@@ -568,10 +585,10 @@ public final class WindowsRemoteActivity extends Activity {
               }
               ui.post(()->{
                 if(current!=this||!id.equals(pending))return;
-                pending=null;pendingTextDigest=null;pendingTextBytes=0;pendingClipboard=false;
+                pending=null;pendingTextDigest=null;pendingTextBytes=0;pendingTextCharacters=0;pendingClipboard=false;
                 DesktopTextDraft submitted=pendingDraft;pendingDraft=null;
                 if(applied){
-                  if(!clipboard&&submitted!=null&&submitted.consume(quickText.getText().toString(),draftRevision,true))
+                  if(!clipboard&&submitted!=null&&submitted.consume(quickText.getText(),draftRevision,true))
                     quickText.setText("");
                   gestureStart=null;
                   note((clipboard?"Windows accepted clipboard write · paste explicitly; draft retained":(submitted==null?"Input":"Text")+" acknowledged by Windows")+" · waiting for refreshed display");
@@ -588,6 +605,7 @@ public final class WindowsRemoteActivity extends Activity {
             throw new IOException("Invalid native display frame");
           long sequence=ByteBuffer.wrap(frame.payload,0,8).getLong();
           if(sequence<=lastSequence)throw new IOException("Non-current desktop frame");
+          DesktopCursorFrame.Position cursor=cursorFrame?DesktopCursorFrame.parse(frame.payload,8,monitor.width,monitor.height):null;
           BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
           BitmapFactory.decodeByteArray(frame.payload,8,frame.payload.length-8,options);
           if(options.outWidth!=monitor.width||options.outHeight!=monitor.height)throw new IOException("Monitor geometry changed");
@@ -598,7 +616,7 @@ public final class WindowsRemoteActivity extends Activity {
           if(pixels==null)throw new IOException("Desktop pixels could not be decoded");
           pixels.setDensity(Bitmap.DENSITY_NONE);
           lastSequence=sequence;
-          FrameData frameData=new FrameData(sequence,pixels);
+          FrameData frameData=new FrameData(sequence,pixels,cursor);
           synchronized(latest){
             if(closed||!valid()){pixels.recycle();break;}
             FrameData previous=latest.getAndSet(frameData);
@@ -649,30 +667,29 @@ public final class WindowsRemoteActivity extends Activity {
         NexusLibraryProtocol.hash(windows.getBytes(StandardCharsets.UTF_8))).getBytes(StandardCharsets.UTF_8));
     }
     void dispatchTextStream(DesktopTextDraft draft,long frame,long received,boolean clipboard)throws Exception{
-      if(clipboard&&(!clipboardWrite||draft.value.indexOf('\0')>=0))throw new IOException("Clipboard text unavailable");
+      PreparedDraft prepared=currentPreparedDraft();
+      if(prepared==null||prepared.draft()!=draft)throw new IOException("Exact original text preparation unavailable");
+      DesktopUtf8Draft.Extent extent=prepared.extent();
+      if(clipboard&&(!clipboardWrite||extent.containsNul()))throw new IOException("Clipboard text unavailable");
       if(!valid()||output==null||pending!=null||!textStream||frame<=afterInputFloor||SystemClock.elapsedRealtime()-received>1800)
         throw new IOException("Current display and previous acknowledgement required");
       String id=UUID.randomUUID().toString().replace("-","");
       String scope=clipboard?clipboardScope(id):"";
+      pendingTextDigest=extent.sha256();pendingTextBytes=extent.bytes();pendingTextCharacters=extent.characters();
       pendingDraft=draft;pendingClipboard=clipboard;uncertainInput=false;pendingFrameId=frame;pending=id;
       note(clipboard?"Staging exact Windows clipboard text…":"Staging exact Unicode text…");refreshQuickComposer();
       writer.execute(()->{
         try{
-          java.nio.ByteBuffer encoded=StandardCharsets.UTF_8.newEncoder()
-            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).encode(java.nio.CharBuffer.wrap(draft.value));
-          byte[] bytes=new byte[encoded.remaining()];encoded.get(bytes);
-          byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
-          StringBuilder sha=new StringBuilder();for(byte b:digest)sha.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
-          pendingTextDigest=sha.toString();pendingTextBytes=bytes.length;
+          // Extent/hash were established locally before the owner's input
+          // confirmation. Bind the original fresh focus immediately rather
+          // than encoding a potentially huge draft after the click.
           if(!id.equals(pending)||SystemClock.elapsedRealtime()-received>1800)throw new IOException("Displayed frame expired");
-          sendJson(textEnvelope(id,frame,scopedTextPayload(new JSONObject().put("action","text_stage").put("bytes",bytes.length).put("sha256",sha.toString()),clipboard,scope)));
-          for(int offset=0,sequence=0;offset<bytes.length;sequence++){
-            if(!valid()||!id.equals(pending))throw new IOException("Connection changed");
-            int count=Math.min(64*1024,bytes.length-offset);
-            String chunk=android.util.Base64.encodeToString(bytes,offset,count,android.util.Base64.NO_WRAP);
-            sendJson(textEnvelope(id,frame,scopedTextPayload(new JSONObject().put("action","text_part").put("sequence",sequence).put("data",chunk),clipboard,scope)));offset+=count;
-          }
+          sendJson(textEnvelope(id,frame,scopedTextPayload(new JSONObject().put("action","text_stage").put("bytes",extent.bytes()).put("sha256",extent.sha256()),clipboard,scope)));
+          int[] sequence={0};
+          DesktopUtf8Draft.stream(draft.value,()->valid()&&id.equals(pending),(bytes,count)->{
+            String chunk=android.util.Base64.encodeToString(bytes,0,count,android.util.Base64.NO_WRAP);
+            sendJson(textEnvelope(id,frame,scopedTextPayload(new JSONObject().put("action","text_part").put("sequence",sequence[0]++).put("data",chunk),clipboard,scope)));
+          });
           FrameData latestShown=displayed;
           if(latestShown==null||!valid()||!id.equals(pending)||latestShown.id<=afterInputFloor||SystemClock.elapsedRealtime()-latestShown.received>1800)
             throw new IOException("No current display to apply staged text");
@@ -727,10 +744,42 @@ public final class WindowsRemoteActivity extends Activity {
       matrix.postTranslate((float)viewport.left(),(float)viewport.top());image.setImageMatrix(matrix);
     }
     if(zoomLabel!=null){
-      String hint=tapMode==DesktopPointerGesture.WHEEL?"Swipe on the pane to scroll":
+      String hint=tapMode==DesktopPointerGesture.PRECISION?"Swipe to aim · tap to click":
+        tapMode==DesktopPointerGesture.WHEEL?"Swipe on the pane to scroll":
         tapMode==DesktopPointerGesture.HOVER?"Tap where the pointer should hover":"Pinch / two-finger pan";
       zoomLabel.setText(Math.round(viewport.zoom*100)+"% · "+hint);
     }
+    image.invalidate();
+  }
+  private void drawWindowsCursor(android.graphics.Canvas canvas){
+    FrameData frame=displayed;Connection c=current;
+    // Rendering never performs network/authority queries on the UI hot path.
+    // Actual dispatch still uses fresh() and the worker's exact checks.
+    if(!visible||c==null||c.closed||frame==null||!viewport.ready()||frame.id<=c.afterInputFloor||
+      SystemClock.elapsedRealtime()-frame.received>1800)return;
+    if(frame.cursor!=null)drawCursorMark(canvas,frame.cursor,false);
+    if(gestureStart!=null&&gestureMode==DesktopPointerGesture.PRECISION&&precisionTarget!=null)
+      drawCursorMark(canvas,precisionTarget,true);
+  }
+  private void drawCursorMark(android.graphics.Canvas canvas,DesktopCursorFrame.Position point,boolean target){
+    float x=(float)(viewport.left()+point.x()*viewport.scale()),y=(float)(viewport.top()+point.y()*viewport.scale());
+    float r=dp(target?9:6);
+    cursorPaint.setStyle(android.graphics.Paint.Style.STROKE);
+    cursorPaint.setStrokeWidth(dp(4));cursorPaint.setColor(0xE0202020);
+    canvas.drawCircle(x,y,r,cursorPaint);
+    cursorPaint.setStrokeWidth(dp(2));cursorPaint.setColor(target?DesignSystem.PURPLE:0xFFFFFFFF);
+    canvas.drawCircle(x,y,r,cursorPaint);
+    if(!target){canvas.drawLine(x-r-dp(3),y,x+r+dp(3),y,cursorPaint);canvas.drawLine(x,y-r-dp(3),x,y+r+dp(3),cursorPaint);}
+  }
+  private DesktopCursorFrame.Position precisionTarget(MotionEvent event,Connection connection){
+    if(gestureStart==null||connection==null)return null;
+    DesktopCursorFrame.Position target=DesktopCursorFrame.target(new DesktopCursorFrame.Position(gestureStart[0],gestureStart[1]),
+      event.getX()-gestureX,event.getY()-gestureY,precisionScale,connection.monitor.width,connection.monitor.height);
+    if(target==null||connection.monitor.index!=0)return target;
+    long x=(long)connection.monitor.left+target.x(),y=(long)connection.monitor.top+target.y();
+    for(Monitor physical:monitors)if(physical.index!=0&&x>=physical.left&&x<(long)physical.left+physical.width&&
+      y>=physical.top&&y<(long)physical.top+physical.height)return target;
+    return null; // A virtual-desktop gap is not a Windows pointer target.
   }
   private void readPinch(MotionEvent e,boolean apply){
     if(e.getPointerCount()!=2){pinchSpan=0;return;}
@@ -743,9 +792,9 @@ public final class WindowsRemoteActivity extends Activity {
   }
   private boolean touch(View view,MotionEvent event){
     int eventType=event.getActionMasked();
-    if(eventType==MotionEvent.ACTION_CANCEL){gestureStart=null;multiTouch=false;pinchSpan=0;return true;}
+    if(eventType==MotionEvent.ACTION_CANCEL){gestureStart=null;multiTouch=false;pinchSpan=0;image.invalidate();return true;}
     if(eventType==MotionEvent.ACTION_POINTER_DOWN){
-      multiTouch=true;gestureStart=null;readPinch(event,false);return true;
+      multiTouch=true;gestureStart=null;image.invalidate();readPinch(event,false);return true;
     }
     if(multiTouch||event.getPointerCount()>1){
       gestureStart=null;
@@ -756,11 +805,44 @@ public final class WindowsRemoteActivity extends Activity {
     }
     if(eventType==MotionEvent.ACTION_DOWN){
       if(!fresh()||current.pending!=null){gestureStart=null;return true;}
-      gestureStart=point(event);gestureFrame=displayed.id;gestureTime=displayed.received;
-      gestureX=event.getX();gestureY=event.getY();gestureMode=tapMode;return true;
+      gestureFrame=displayed.id;gestureTime=displayed.received;
+      gestureX=event.getX();gestureY=event.getY();gestureMode=tapMode;
+      if(gestureMode==DesktopPointerGesture.PRECISION){
+        DesktopCursorFrame.Position cursor=displayed.cursor;
+        if(!current.cursorFrame||cursor==null){
+          gestureStart=null;note("Actual Windows pointer unavailable in this display. Use direct touch or reconnect an updated worker.");return true;
+        }
+        gestureStart=new int[]{cursor.x(),cursor.y()};precisionScale=viewport.scale();
+        precisionMoved=false;precisionTarget=cursor;image.invalidate();
+      }else gestureStart=point(event);
+      return true;
+    }
+    if(eventType==MotionEvent.ACTION_MOVE&&gestureMode==DesktopPointerGesture.PRECISION&&gestureStart!=null){
+      precisionMoved|=Math.hypot(event.getX()-gestureX,event.getY()-gestureY)>dp(9);
+      precisionTarget=precisionTarget(event,current);image.invalidate();return true;
     }
     if(event.getActionMasked()==MotionEvent.ACTION_UP){
-      int[] start=gestureStart;gestureStart=null;
+      int[] start=gestureStart;
+      if(gestureMode==DesktopPointerGesture.PRECISION&&start!=null){
+        Connection c=current;FrameData frame=displayed;
+        DesktopCursorFrame.Position target=precisionTarget(event,c);
+        boolean moved=precisionMoved||Math.hypot(event.getX()-gestureX,event.getY()-gestureY)>dp(9);
+        gestureStart=null;image.invalidate();
+        if(!fresh()||c==null||frame==null||target==null||frame.cursor==null||
+          frame.cursor.x()!=start[0]||frame.cursor.y()!=start[1]){
+          note("Original Windows pointer changed. Aim again on the current screen.");return true;
+        }
+        try{
+          // A longer owner swipe may use a fresh frame only after that frame
+          // independently observes the exact same original cursor position.
+          JSONObject payload=new JSONObject().put("action",moved?"move":"click")
+            .put("x",moved?target.x():start[0]).put("y",moved?target.y():start[1])
+            .put("expected_cursor",new JSONObject().put("x",start[0]).put("y",start[1]));
+          c.dispatch(payload,frame.id,frame.received);
+        }catch(Exception e){note("Wait for the current pointer and confirmed previous input.");}
+        view.performClick();return true;
+      }
+      gestureStart=null;image.invalidate();
       int[] end=point(event);
       if(start==null||!fresh()||SystemClock.elapsedRealtime()-gestureTime>1800)return true;
       DesktopPointerGesture.Command command=DesktopPointerGesture.finish(gestureMode,start,end,
@@ -845,29 +927,68 @@ public final class WindowsRemoteActivity extends Activity {
         catch(Exception unavailable){note("No Windows keyboard action sent.");}
       }).setNegativeButton("Cancel",null).show();
   }
+  private void invalidateDraftPreparation(){
+    draftPreparationEpoch.incrementAndGet();ui.removeCallbacks(prepareDraftLater);
+    Future<?> old=draftPreparationTask;draftPreparationTask=null;
+    if(old!=null)old.cancel(true);
+    preparedDraft=null;invalidDraft=false;
+  }
+  private PreparedDraft currentPreparedDraft(){
+    PreparedDraft prepared=preparedDraft;
+    return prepared!=null&&prepared.draft().revision==draftRevision?prepared:null;
+  }
+  private void scheduleDraftPreparation(){
+    invalidateDraftPreparation();
+    if(visible&&quickText!=null&&quickText.length()>0){
+      if(quickText.length()<=4096)prepareDraft(draftPreparationEpoch.get(),false);
+      else ui.postDelayed(prepareDraftLater,180);
+    }
+    refreshQuickComposer();
+  }
+  private void prepareDraft(long epoch,boolean background){
+    if(!visible||epoch!=draftPreparationEpoch.get()||quickText==null||quickText.length()==0)return;
+    DesktopTextDraft snapshot=new DesktopTextDraft(quickText.getText().toString(),draftRevision);
+    Runnable computation=()->{
+      DesktopUtf8Draft.Extent observed=null;
+      try{observed=DesktopUtf8Draft.inspect(snapshot.value,()->visible&&epoch==draftPreparationEpoch.get());}
+      catch(Exception unavailable){/* No external effect; changed drafts are simply retired. */}
+      DesktopUtf8Draft.Extent extent=observed;
+      Runnable accept=()->{
+        if(!visible||epoch!=draftPreparationEpoch.get()||snapshot.revision!=draftRevision)return;
+        preparedDraft=extent==null?null:new PreparedDraft(snapshot,extent);
+        invalidDraft=extent==null;refreshQuickComposer();
+      };
+      if(background)ui.post(accept);else accept.run();
+    };
+    if(background){
+      try{draftPreparationTask=textPreparation.submit(computation);}catch(java.util.concurrent.RejectedExecutionException stopped){}
+    }else computation.run();
+  }
   private void refreshQuickComposer(){
     if(quickText==null||quickSend==null||draftCount==null)return;
-    int count=quickText.length();
-    draftCount.setText(count+" characters");
+    int count=quickText.length();PreparedDraft prepared=currentPreparedDraft();
+    draftCount.setText(count==0?"0 characters":prepared!=null?prepared.extent().characters()+" characters":
+      invalidDraft?"Incomplete Unicode draft; edit before sending":count+" UTF-16 units · preparing");
     Connection c=current;
-    boolean enabled=count>0&&fresh()&&c!=null&&c.pending==null&&(c.textStream||count<=DesktopTextDraft.MAX_CHARS);
+    boolean enabled=count>0&&prepared!=null&&fresh()&&c!=null&&c.pending==null&&
+      (c.textStream||count<=DesktopTextDraft.MAX_CHARS);
     quickSend.setEnabled(enabled);quickSend.setAlpha(enabled?1f:.45f);
     if(quickClipboard!=null){
       boolean available=c!=null&&c.clipboardWrite;
       quickClipboard.setVisibility(available?View.VISIBLE:View.GONE);
-      quickClipboard.setEnabled(available&&enabled&&!draftHasNul);
+      quickClipboard.setEnabled(available&&enabled&&prepared!=null&&!prepared.extent().containsNul());
     }
   }
   private void reviewClipboardWrite(){
     Connection original=current;
     if(original==null||!original.clipboardWrite||!fresh()||original.pending!=null)return;
-    String selected=quickText.getText().toString();long revision=draftRevision;
-    if(selected.isEmpty()||selected.indexOf('\0')>=0)return;
-    DesktopTextDraft draft=new DesktopTextDraft(selected,revision);
+    PreparedDraft prepared=currentPreparedDraft();
+    if(prepared==null||prepared.extent().containsNul())return;
+    DesktopTextDraft draft=prepared.draft();long revision=draft.revision;
     AlertDialog review=new AlertDialog.Builder(this).setTitle("Copy this draft onto Windows?")
-      .setMessage(selected.codePointCount(0,selected.length())+" characters. This replaces the current Windows clipboard with this exact draft. Control will not read the previous clipboard, paste the text, or clear this phone draft.")
+      .setMessage(prepared.extent().characters()+" characters. This replaces the current Windows clipboard with this exact draft. Control will not read the previous clipboard, paste the text, or clear this phone draft.")
       .setNegativeButton("Cancel",null).setPositiveButton("Copy on PC",(dialog,which)->{
-        if(current!=original||!fresh()||original.pending!=null||draftRevision!=revision||!selected.equals(quickText.getText().toString())){
+        if(current!=original||!fresh()||original.pending!=null||draftRevision!=revision||currentPreparedDraft()!=prepared||!draft.value.contentEquals(quickText.getText())){
           note("Original display or draft changed. Reopen clipboard review.");return;
         }
         try{original.dispatchTextStream(draft,displayed.id,displayed.received,true);}
@@ -880,7 +1001,9 @@ public final class WindowsRemoteActivity extends Activity {
     try{
       Connection c=current;
       if(!fresh()||c==null||c.pending!=null)throw new IOException("Fresh display required");
-      DesktopTextDraft draft=new DesktopTextDraft(quickText.getText().toString(),draftRevision);
+      PreparedDraft prepared=currentPreparedDraft();
+      if(prepared==null){note("Wait for the exact local draft to finish preparing. No text sent.");return;}
+      DesktopTextDraft draft=prepared.draft();
       if(c.textStream)c.dispatchTextStream(draft,displayed.id,displayed.received);
       else if(draft.value.length()<=DesktopTextDraft.MAX_CHARS)c.dispatch(new JSONObject().put("action","type").put("text",draft.value),displayed.id,displayed.received,draft);
       else note("Update the Windows worker to send long text. Draft retained.");

@@ -1,6 +1,6 @@
 package com.asterion.control;
 
-/** Shared composer limit and acknowledgement consumption rule. */
+/** Legacy single-message limit and exact draft acknowledgement consumption rule. New staged transport has no total character cap. */
 final class DesktopTextDraft {
   static final int MAX_CHARS=131072,MAX_WIRE_BYTES=1000000;
   final String value;
@@ -10,8 +10,8 @@ final class DesktopTextDraft {
       throw new IllegalArgumentException("Remote text length outside supported range");
     this.value=value;this.revision=revision;
   }
-  boolean consume(String current,long currentRevision,boolean acknowledged){
-    return acknowledged&&revision==currentRevision&&value.equals(current);
+  boolean consume(CharSequence current,long currentRevision,boolean acknowledged){
+    return acknowledged&&revision==currentRevision&&current!=null&&value.contentEquals(current);
   }
   long ackTimeout(){
     // The full bounded Unicode message may take substantially longer than a click.

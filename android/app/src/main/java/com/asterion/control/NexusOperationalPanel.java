@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.CancellationSignal;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
@@ -156,8 +157,47 @@ final class NexusOperationalPanel implements AutoCloseable {
     private static String recordLabel(NexusNativeKnowledgeSession.Selection r){return r.kind()+" · "+r.id()+(r.type().isBlank()?"":" · "+r.type())+" · "+r.digest().substring(0,12);}
     private void knowledgeCategories(NexusNativeKnowledgeSession session){if(knowledge!=session||!session.current()||!active.getAsBoolean()){retire();return;}
         new AlertDialog.Builder(owner).setTitle("Nexus native records · "+knowledgeSelection.size()+" selected\n"+session.identity())
-            .setItems(new String[]{"Objects","Assertions","Relations","Mechanism definitions","Review "+knowledgeSelection.size()+" selected records"},(d,w)->{if(w==4)reviewKnowledgeSelection(session);else browseKnowledge(session,NexusNativeKnowledgeSession.KINDS.get(w),null,8);})
+            .setItems(new String[]{"Objects","Assertions","Relations","Mechanism definitions","Search actual typed fields","Review "+knowledgeSelection.size()+" selected records"},(d,w)->{if(w==5)reviewKnowledgeSelection(session);else if(w==4)selectKnowledgeSearchCategory(session);else browseKnowledge(session,NexusNativeKnowledgeSession.KINDS.get(w),null,8);})
             .setNegativeButton("Close access",(d,w)->retire()).setOnCancelListener(d->retire()).show();
+    }
+    private void selectKnowledgeSearchCategory(NexusNativeKnowledgeSession session){
+        if(knowledge!=session||!session.current()||!active.getAsBoolean()){retire();return;}
+        new AlertDialog.Builder(owner).setTitle("Search immutable native records").setItems(new String[]{"Objects","Assertions","Relations","Mechanism definitions"},(d,w)->knowledgeSearchForm(session,NexusNativeKnowledgeSession.KINDS.get(w))).setNegativeButton("Categories",(d,w)->knowledgeCategories(session)).setOnCancelListener(d->retire()).show();
+    }
+    private void knowledgeSearchForm(NexusNativeKnowledgeSession session,String kind){
+        if(knowledge!=session||!session.current()||!active.getAsBoolean()){retire();return;}
+        LinearLayout form=new LinearLayout(owner);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(24,8,24,12);
+        EditText path=new EditText(owner);path.setHint("Exact JSON Pointer, e.g. /payload/name");path.setText("/type");form.addView(path);
+        String[] operators={"eq","ne","lt","le","gt","ge","present"};android.widget.Spinner operation=new android.widget.Spinner(owner);
+        operation.setAdapter(new android.widget.ArrayAdapter<>(owner,android.R.layout.simple_spinner_dropdown_item,new String[]{"Equals (exact type)","Not equal (exact type)","Number less than","Number ≤","Number greater than","Number ≥","Observed value present"}));form.addView(operation);
+        android.widget.Spinner literalType=new android.widget.Spinner(owner);literalType.setAdapter(new android.widget.ArrayAdapter<>(owner,android.R.layout.simple_spinner_dropdown_item,new String[]{"Exact text","Typed JSON value"}));form.addView(literalType);
+        EditText literal=new EditText(owner);literal.setHint("Exact comparison value");form.addView(literal);
+        AlertDialog editor=new AlertDialog.Builder(owner).setTitle("Typed search · "+kind)
+            .setMessage("Search the exact native package fields using its existing predicate engine, not a keyword guess. A JSON Pointer addresses the original record value, for example /type, /payload/name or /ports/source. Numeric and text values retain their types; missing/unknown values do not match ordinary comparisons.")
+            .setView(form).setNegativeButton("Categories",(d,w)->knowledgeCategories(session)).setPositiveButton("Review search",null).setOnCancelListener(d->retire()).create();editor.show();
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(knowledge!=session||!session.current()||!active.getAsBoolean()){editor.dismiss();retire();return;}try{
+            NexusKnowledgePredicate predicate=NexusKnowledgePredicate.create(kind,path.getText().toString().strip(),operators[operation.getSelectedItemPosition()],literalType.getSelectedItemPosition()==0,literal.getText().toString());editor.dismiss();
+            new AlertDialog.Builder(owner).setTitle("Run exact native field query?").setMessage(session.identity()+"\n"+predicate.summary()+"\n"+predicate.filter().toString(2)+"\n\nRead-only original record scan under the existing lease. Results can be selected individually. No content execution, signing, write or retention.")
+                .setNegativeButton("Back",(d,w)->knowledgeSearchForm(session,kind)).setPositiveButton("Search actual records",(d,w)->browseKnowledgeSearch(session,predicate,null,64)).setOnCancelListener(d->retire()).show();
+        }catch(Exception invalid){literal.setError(invalid.getMessage()==null?"Invalid exact typed predicate":invalid.getMessage());}});
+    }
+    private void browseKnowledgeSearch(NexusNativeKnowledgeSession session,NexusKnowledgePredicate predicate,JSONObject cursor,int pageSize){
+        if(knowledge!=session||!session.current()||!active.getAsBoolean()){retire();return;}busy=true;var lease=read;CancellationSignal cancel=stop;
+        work.execute(()->{try{NexusNativeKnowledgeSession.SearchPage page;
+            try{page=session.search(predicate,cursor,pageSize);}catch(Exception limited){if(pageSize==1||!session.current()||!String.valueOf(limited.getMessage()).matches("(?is).*(E_LIMIT|E_RESOURCE|E_BUDGET).*"))throw limited;page=session.search(predicate,cursor,1);}
+            NexusNativeKnowledgeSession.SearchPage result=page;owner.runOnUiThread(()->{if(read!=lease||stop!=cancel||knowledge!=session||!session.current()||!active.getAsBoolean()){if(read==lease)retire();return;}busy=false;chooseKnowledgeSearchRecords(session,result);});
+        }catch(Exception unavailable){owner.runOnUiThread(()->{if(read!=lease||stop!=cancel||knowledge!=session)return;busy=false;if(!session.current()||!active.getAsBoolean()){retire();return;}notice.accept("The exact filtered page could not be established within this native grant. Existing selections are unchanged.");knowledgeCategories(session);});}});
+    }
+    private void chooseKnowledgeSearchRecords(NexusNativeKnowledgeSession session,NexusNativeKnowledgeSession.SearchPage page){
+        if(knowledge!=session||!session.current()||!active.getAsBoolean()){retire();return;}
+        var rows=page.matches();String[] labels=new String[rows.size()];boolean[] checked=new boolean[rows.size()];
+        for(int i=0;i<rows.size();i++){var match=rows.get(i);var record=match.selected();labels[i]=recordLabel(record)+"\n"+page.predicate().path()+" = "+match.actualMatchedFieldPreview();checked[i]=record.equals(knowledgeSelection.get(recordKey(record)));}
+        AlertDialog.Builder dialog=new AlertDialog.Builder(owner).setTitle("Native matches · "+page.predicate().summary()+(page.complete()?" · end of scan":" · partial scan"));
+        if(rows.isEmpty())dialog.setMessage(page.complete()?"No exact matches in this final inspected page. Unleased content was not searched.":"No exact matches in this inspected page; more original records remain. Continue the same filter or return to categories.");
+        else dialog.setMultiChoiceItems(labels,checked,(d,i,on)->{if(knowledge!=session||!session.current()||!active.getAsBoolean())return;var record=rows.get(i).selected();if(on)knowledgeSelection.put(recordKey(record),record);else knowledgeSelection.remove(recordKey(record));});
+        dialog.setNegativeButton("Categories",(d,w)->knowledgeCategories(session)).setPositiveButton("Review selected",(d,w)->reviewKnowledgeSelection(session));
+        if(!page.complete())dialog.setNeutralButton("Next filtered page",(d,w)->browseKnowledgeSearch(session,page.predicate(),page.next(),64));
+        dialog.setOnCancelListener(d->retire()).show();
     }
     private void browseKnowledge(NexusNativeKnowledgeSession session,String kind,JSONObject cursor,int pageSize){if(knowledge!=session||!session.current()){retire();return;}busy=true;var lease=read;CancellationSignal cancel=stop;
         work.execute(()->{try{NexusNativeKnowledgeSession.Page page;try{page=session.page(kind,cursor,pageSize);}catch(Exception limited){if(pageSize==1||!session.current()||!String.valueOf(limited.getMessage()).matches("(?is).*(E_LIMIT|E_RESOURCE|E_BUDGET).*"))throw limited;page=session.page(kind,cursor,1);}NexusNativeKnowledgeSession.Page reviewed=page;

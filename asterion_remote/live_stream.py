@@ -82,7 +82,7 @@ from .worker_restart_admission import admission as restart_admission
 
 
 def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *, desktop_capture_bound=None,
-                   desktop_input_bound=None,desktop_text_upload=None,desktop_clipboard_upload=None):
+                   desktop_input_bound=None,desktop_text_upload=None,desktop_clipboard_upload=None,desktop_cursor_frame=False):
     @app.websocket('/api/v1/stream/{source}')
     async def stream(websocket: WebSocket, source: str):
         if source not in ('desktop', 'phone'):
@@ -119,6 +119,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                 await websocket.close(code=1008)
                 return
 
+        cursor_enabled=bool(binding is not None and desktop_cursor_frame and desktop_capture_bound is not None)
         phone=load_phone_pairing() if source=='phone' else None
         if source=='phone' and phone is None:
             await websocket.send_json({'type':'error','error':'Phone agent is not paired'})
@@ -133,6 +134,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
         # stream is required. Never replay a command after an uncertain ACK.
         seen_inputs=set()
         recent_frames={}
+        recent_cursors={}
         desktop_admission=FrameAdmission(_monotonic)
         frame_sequence=0
         text_upload=None
@@ -366,6 +368,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
             if binding is not None:
                 verify_session();await verify_monitor()
                 await report({'type':'stream_binding','monitor':binding,'post_input_frame_v1':True,
+                              **({'cursor_frame_v1':True} if cursor_enabled else {}),
                               **({'text_stream_v1':True} if desktop_text_upload is not None else {}),
                               **({'clipboard_write_v1':True} if desktop_text_upload is not None and desktop_clipboard_upload is not None else {})})
             while not closed.is_set():
@@ -386,6 +389,10 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                 verify_session()
                 if not frame or len(frame)>4_000_000:
                     raise ValueError('Invalid frame payload')
+                cursor=None
+                if cursor_enabled:
+                    from .windows_cursor_frame import position
+                    cursor=position(frame,binding['width'],binding['height'])
                 async with outgoing:
                     if binding is None:
                         await websocket.send_bytes(frame)
@@ -393,12 +400,15 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                         # Freshness starts at capture admission, not after
                         # encoding, monitor revalidation, or socket queuing.
                         for key_ in list(recent_frames):
-                            if not _frame_current(recent_frames[key_]):recent_frames.pop(key_)
+                            if not _frame_current(recent_frames[key_]):
+                                recent_frames.pop(key_);recent_cursors.pop(key_,None)
                         if desktop_admission.display_current(admission) and _frame_current(captured):
                             frame_sequence+=1
                             # Pixels acquired during a long mutation keep the
                             # view alive but cannot authorize another input.
-                            if desktop_admission.current(admission):recent_frames[frame_sequence]=captured
+                            if desktop_admission.current(admission):
+                                recent_frames[frame_sequence]=captured
+                                if cursor_enabled:recent_cursors[frame_sequence]=cursor
                             await websocket.send_bytes(struct.pack('>Q',frame_sequence)+frame)
                 await asyncio.sleep(max(.005,interval-(time.perf_counter()-start)))
 
@@ -491,12 +501,19 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                         not _frame_current(recent_frames[frame_id]) or
                                         payload.get('monitor')!=monitor or payload.get('action') in ('mouse_down','mouse_up')):
                                     raise HTTPException(409,'Fresh displayed frame and selected monitor required')
+                                if 'expected_cursor' in payload:
+                                    expected=payload['expected_cursor'];observed=recent_cursors.get(frame_id)
+                                    if (not cursor_enabled or observed is None or type(expected) is not dict or
+                                        set(expected)!={'x','y'} or any(type(v) is not int for v in expected.values()) or
+                                        (expected['x'],expected['y'])!=observed or payload.get('action') not in ('move','click') or
+                                        payload.get('action')=='click' and (payload.get('x'),payload.get('y'))!=observed):
+                                        raise HTTPException(409,'Exact observed Windows pointer required')
                                 captured=recent_frames[frame_id]
                                 # Retire every pre-mutation frame before any OS
                                 # dispatch. In-flight captures belong to an old
                                 # generation even if encoding finishes later.
                                 admitted_desktop=desktop_admission.begin_input()
-                                recent_frames.clear()
+                                recent_frames.clear();recent_cursors.clear()
                             await verify_monitor()
                             payload=dict(payload,expected_monitor=binding)
                             def preflight():
@@ -608,7 +625,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                             verify_session()
                             if not desktop_admission.end_input(admitted_desktop):
                                 raise ValueError('Original desktop input admission changed')
-                            recent_frames.clear()
+                            recent_frames.clear();recent_cursors.clear()
                             ack['after_frame_id']=frame_sequence
                             await websocket.send_json(ack)
                     else:await report(ack)

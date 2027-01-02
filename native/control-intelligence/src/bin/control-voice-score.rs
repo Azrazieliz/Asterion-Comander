@@ -128,7 +128,7 @@ fn run(plan_path:&Path,fit_permissions:&Path,checkpoint:&Path,checkpoint_pin:&st
     }else{
         if manifest.purpose!="evaluation"{return Err("E_CTC_SCORE: calibration observes the uncalibrated fitted base only".into());}
         let path=allowed_path(&input_root,manifest.artifact_file.as_ref().ok_or("E_CTC_SCORE: exact calibrated candidate file required")?)?;
-        let data=pinned(&path,&manifest.artifact_sha256,temporal_artifact::MAX_MODEL)?;
+        let data=pinned(&path,&manifest.artifact_sha256,temporal_artifact::model_file_limit())?;
         let model=temporal_artifact::decode_model(&data,&manifest.artifact_sha256)?;
         let gate=model.spec.confidence_gate.as_ref().ok_or("E_CTC_SCORE: changed candidate lacks separate calibration binding")?;
         let mut profile=model.spec.clone();profile.confidence_gate=None;

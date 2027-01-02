@@ -146,6 +146,22 @@ class GeneratedFilesHost{
             .put("nativeEngineeringRouteResults",new JSONArray().put(new JSONObject().put("route","first").put("result",structured)).put(new JSONObject().put("route","second").put("result",learned)));
         var work=ControlGeneratedSourcePortfolio.work(whole);
         check(work.size()==2&&work.get(0).files().length()==2&&work.get(1).files().length()==1&&!work.get(0).pin().equals(work.get(1).pin()));
+        // A nonportable original path remains unchanged but cannot erase a
+        // different correctly identified source alternative.
+        JSONObject unavailable=new JSONObject();unavailable.putAll(learned);
+        unavailable.put("generatedFiles",new JSONArray().put(source("src/élément.py","def calculate(): return 42")));
+        outcome.getJSONObject("answers").put("actualOtherOriginalProjectSourceCandidates",new JSONArray().put(unavailable).put(learned));
+        var ordinaryAssessment=ControlGeneratedSourcePortfolio.assessInteraction(outcome,objective,root);
+        check(ordinaryAssessment.choices().size()==2&&ordinaryAssessment.unavailable()==1&&!ordinaryAssessment.notice().isBlank());
+        check(unavailable.getJSONArray("generatedFiles").getJSONObject(0).getString("path").equals("src/élément.py"));
+        whole.getJSONArray("nativeEngineeringRouteResults").put(new JSONObject().put("route","third").put("result",unavailable));
+        var workAssessment=ControlGeneratedSourcePortfolio.assessWork(whole);
+        check(workAssessment.choices().size()==2&&workAssessment.unavailable()==1);
+        unavailable.put("externalEffectsAuthorized",true);
+        denied(()->ControlGeneratedSourcePortfolio.assessWork(whole));
+        denied(()->ControlGeneratedSourcePortfolio.assessInteraction(outcome,objective,root));
+        unavailable.put("externalEffectsAuthorized",false);
+
         check(!GeneratedRepositorySnapshot.inspect(manifestA,"work-id",resultPin,work.get(0).pin()).revision().equals(
             GeneratedRepositorySnapshot.inspect(manifestB,"work-id",resultPin,work.get(1).pin()).revision()));
         denied(()->ControlGeneratedSourcePortfolio.preview(learned.put("actualSourceArtifactDigest",aPin),objective,root,"learned"));

@@ -138,8 +138,41 @@ fn log_add(a:f64,b:f64)->f64{if a==f64::NEG_INFINITY{return b;}if b==f64::NEG_IN
 fn log_softmax(row:&[f64])->Vec<f64>{let m=row.iter().copied().fold(f64::NEG_INFINITY,f64::max);
     let z=row.iter().map(|x|(x-m).exp()).sum::<f64>().ln()+m;row.iter().map(|x|x-z).collect()}
 
-/// Loss and d(loss)/d(logits), summing every legal CTC path. Tested against
-/// independent enumeration and finite differences, including repeated labels.
+/// Compact row of states which can occur on a complete monotonic CTC
+/// path at this observed frame. Outside the row has exactly zero log mass.
+struct CtcBand{start:usize,values:Vec<f64>}
+impl CtcBand{
+    fn new((start,end):(usize,usize))->Result<Self,String>{
+        let mut values=Vec::new();values.try_reserve_exact(end-start).map_err(|_|"E_RESOURCE: native CTC reachable band allocation")?;
+        values.resize(end-start,f64::NEG_INFINITY);Ok(Self{start,values})
+    }
+    fn get(&self,state:usize)->f64{state.checked_sub(self.start).and_then(|i|self.values.get(i)).copied().unwrap_or(f64::NEG_INFINITY)}
+    fn set(&mut self,state:usize,value:f64){self.values[state-self.start]=value}
+}
+/// The exact minimum prefix/suffix transition counts bound legal complete
+/// paths before any acoustic score is inspected. Repeated labels have the
+/// original no-skip rule, and the original start/final alternatives remain.
+fn ctc_reachable_bands(labels:&[usize],frames:usize)->Result<Vec<(usize,usize)>,String>{
+    let s=labels.len();let mut prefix=vec![0usize;s];let mut suffix=vec![0usize;s];
+    for j in 2..s{
+        let skip=labels[j]!=0&&labels[j]!=labels[j-2];
+        prefix[j]=1+if skip{prefix[j-1].min(prefix[j-2])}else{prefix[j-1]};
+    }
+    for j in (0..s-2).rev(){
+        let skip=labels[j+2]!=0&&labels[j+2]!=labels[j];
+        suffix[j]=1+if skip{suffix[j+1].min(suffix[j+2])}else{suffix[j+1]};
+    }
+    let mut bands=Vec::with_capacity(frames);
+    for t in 0..frames{
+        let lo=suffix.partition_point(|&d|d>frames-1-t);let hi=prefix.partition_point(|&d|d<=t);
+        if lo>=hi{return Err("E_CTC_ALIGNMENT: no complete reachable band on observed clock".into());}
+        bands.push((lo,hi));
+    }Ok(bands)
+}
+/// Loss and d(loss)/d(logits), summing every legal complete CTC path.
+/// Forward scores retain only reachable state bands; the backward pass needs
+/// the next band only. No alignment, label, posterior or time is pruned by
+/// likelihood. Out-of-band states cannot occur on a legal full path.
 pub fn ctc_loss_gradient(logits:&[Vec<f64>],target:&[usize])->Result<(f64,Vec<Vec<f64>>,Value),String>{
     let t=logits.len();let c=logits.first().map_or(0,Vec::len);
     if t==0||t>MAX_FRAMES||c<2||c>MAX_VOCABULARY||target.is_empty()||target.len()>1024
@@ -148,28 +181,56 @@ pub fn ctc_loss_gradient(logits:&[Vec<f64>],target:&[usize])->Result<(f64,Vec<Ve
     let minimum=target.len()+target.windows(2).filter(|p|p[0]==p[1]).count();
     if minimum>t{return Err("E_CTC_ALIGNMENT: no legal path fits utterance and repeated labels on observed clock".into());}
     let mut labels=vec![0];for k in target{labels.push(*k);labels.push(0);}let s=labels.len();
-    if t.checked_mul(s).is_none_or(|n|n>3_100_000){return Err("E_RESOURCE: CTC state-time lattice exceeds bound".into());}
+    let bands=ctc_reachable_bands(&labels,t)?;
+    let cells=bands.iter().try_fold(0usize,|sum,(lo,hi)|sum.checked_add(hi-lo)).ok_or("E_RESOURCE: CTC state-time extent overflow")?;
+    let width=bands.iter().map(|(lo,hi)|hi-lo).max().unwrap_or(0);
+    // Forward scores plus two rolling backward rows, emission/gradient
+    // buffers and per-frame Vec/diagnostic extents; no fixed lattice ceiling.
+    let extent=cells.checked_add(width.checked_mul(2).ok_or("E_RESOURCE: CTC row extent")?)
+        .and_then(|v|v.checked_add(t.checked_mul(c)?.checked_mul(3)?))
+        .and_then(|v|v.checked_add(t.checked_mul(24)?)).ok_or("E_RESOURCE: CTC working set extent overflow")?;
+    super::resource_admission::require(super::resource_admission::bytes(extent,1)?,"reachable CTC alignment working set")?;
     let lp:Vec<Vec<f64>>=logits.iter().map(|x|log_softmax(x)).collect();
-    let mut alpha=vec![vec![f64::NEG_INFINITY;s];t];alpha[0][0]=lp[0][0];alpha[0][1]=lp[0][labels[1]];
-    for i in 1..t{for j in 0..s{let mut p=alpha[i-1][j];if j>0{p=log_add(p,alpha[i-1][j-1]);}
-        if j>1&&labels[j]!=0&&labels[j]!=labels[j-2]{p=log_add(p,alpha[i-1][j-2]);}alpha[i][j]=p+lp[i][labels[j]];}}
-    let z=log_add(alpha[t-1][s-1],alpha[t-1][s-2]);
+    let mut alpha=Vec::with_capacity(t);
+    for i in 0..t{
+        let(lo,hi)=bands[i];let mut row=CtcBand::new((lo,hi))?;
+        for j in lo..hi{
+            if i==0{if j<2{row.set(j,lp[0][labels[j]]);}continue;}
+            let prev:&CtcBand=&alpha[i-1];let mut p=prev.get(j);
+            if j>0{p=log_add(p,prev.get(j-1));}
+            if j>1&&labels[j]!=0&&labels[j]!=labels[j-2]{p=log_add(p,prev.get(j-2));}
+            row.set(j,p+lp[i][labels[j]]);
+        }alpha.push(row);
+    }
+    let z=log_add(alpha[t-1].get(s-1),alpha[t-1].get(s-2));
     if !z.is_finite(){return Err("E_CTC_ALIGNMENT: utterance has zero finite path support".into());}
-    let mut beta=vec![vec![f64::NEG_INFINITY;s];t];beta[t-1][s-1]=0.0;beta[t-1][s-2]=0.0;
-    for i in(0..t-1).rev(){for j in 0..s{let mut p=beta[i+1][j]+lp[i+1][labels[j]];
-        if j+1<s{p=log_add(p,beta[i+1][j+1]+lp[i+1][labels[j+1]]);}
-        if j+2<s&&labels[j+2]!=0&&labels[j+2]!=labels[j]{p=log_add(p,beta[i+1][j+2]+lp[i+1][labels[j+2]]);}beta[i][j]=p;}}
-    let mut grad=vec![vec![0.0;c];t];let mut entropy=0.0;let mut peaks=vec![0.0_f64;target.len()];let mut residual=0.0_f64;
-    for i in 0..t{let mut total=0.0;for k in 0..c{grad[i][k]=lp[i][k].exp();}
-        for j in 0..s{let p=(alpha[i][j]+beta[i][j]-z).exp();grad[i][labels[j]]-=p;total+=p;
-            if p>0.0{entropy-=p*p.ln();}if j%2==1{peaks[j/2]=peaks[j/2].max(p);}}
-        residual=residual.max((total-1.0).abs());
+    let mut grad=vec![vec![0.0;c];t];let mut frame_entropy=vec![0.0;t];let mut peaks=vec![0.0_f64;target.len()];let mut residual=0.0_f64;
+    let mut next:Option<CtcBand>=None;
+    for i in (0..t).rev(){
+        let(lo,hi)=bands[i];let mut beta=CtcBand::new((lo,hi))?;
+        for j in lo..hi{
+            if let Some(after)=&next{
+                let mut p=after.get(j)+lp[i+1][labels[j]];
+                if j+1<s{p=log_add(p,after.get(j+1)+lp[i+1][labels[j+1]]);}
+                if j+2<s&&labels[j+2]!=0&&labels[j+2]!=labels[j]{p=log_add(p,after.get(j+2)+lp[i+1][labels[j+2]]);}
+                beta.set(j,p);
+            }else if j==s-1||j==s-2{beta.set(j,0.0);}
+        }
+        let mut total=0.0;for k in 0..c{grad[i][k]=lp[i][k].exp();}
+        for j in lo..hi{
+            let p=(alpha[i].get(j)+beta.get(j)-z).exp();grad[i][labels[j]]-=p;total+=p;
+            if p>0.0{frame_entropy[i]-=p*p.ln();}if j%2==1{peaks[j/2]=peaks[j/2].max(p);}
+        }
+        residual=residual.max((total-1.0).abs());next=Some(beta);
     }
     if residual>1e-6||grad.iter().flatten().any(|x|!x.is_finite()){return Err("E_CTC_NUMERICS: posterior mass failed normalization".into());}
+    let entropy=frame_entropy.into_iter().sum::<f64>();
     Ok(((-z).max(0.0),grad,json!({"method":"native-log-domain-forward-backward","frames":t,"states":s,
         "targetSymbols":target.len(),"legalMinimumFrames":minimum,"maximumPosteriorMassResidual":residual,
         "minimumTargetStatePosteriorPeak":peaks.into_iter().fold(1.0,f64::min),
-        "meanStatePosteriorEntropy":entropy/t as f64,"goldTimingAvailable":false,"uniformFrameLabelsUsed":false})))
+        "meanStatePosteriorEntropy":entropy/t as f64,"actualReachableForwardCells":cells,
+        "actualPeakReachableRowStates":width,"actualBackwardRowsRetained":2usize.min(t),
+        "goldTimingAvailable":false,"uniformFrameLabelsUsed":false})))
 }
 
 fn inputs(features:&[Vec<f64>],t:usize)->Vec<f64>{

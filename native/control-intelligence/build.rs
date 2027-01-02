@@ -22,6 +22,13 @@ fn main() {
     let voice=root.join("native/control-voice-core");
     let workspace=root.join("native/control-workspace-core");
     assert!(calling_manifest==manifest||calling_manifest==voice||calling_manifest==workspace,"unexpected native source identity package");
+    if calling_manifest==manifest{
+        let keys=["ASTERION_CONTROL_VOICE_MANIFEST_SHA256","ASTERION_CONTROL_VOICE_EVALUATOR_KEY",
+            "ASTERION_CONTROL_VOICE_REVOCATION_KEY","ASTERION_CONTROL_VOICE_POLICY_SHA256","ASTERION_CONTROL_VOICE_POLICY_SCOPE"];
+        let supplied=keys.iter().filter(|key|std::env::var_os(**key).is_some()).count();
+        assert!(supplied==0||supplied==keys.len(),"complete independently selected native release voice authority is required");
+        for key in keys{println!("cargo:rerun-if-env-changed={key}");}
+    }
     let read = |args: &[&str]| -> String {
         Command::new("git").args(args).current_dir(&root).output().ok()
             .filter(|o| o.status.success()).and_then(|o| String::from_utf8(o.stdout).ok())

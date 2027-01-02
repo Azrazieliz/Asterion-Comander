@@ -9,6 +9,7 @@ public final class ControlApplication extends Application {
         ControlCrashRecorder.install(this);
         if(android.os.Build.VERSION.SDK_INT>=28&&getPackageName().equals(Application.getProcessName()))
         {
+            NativeVoiceHostProvisioner.configure(this);
             ControlPrivateVpn.registerAndroidAlwaysOn(this);
             ControlNexusRoutePublisher.install(this);
         }

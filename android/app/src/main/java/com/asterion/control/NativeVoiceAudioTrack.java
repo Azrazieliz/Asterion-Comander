@@ -10,6 +10,7 @@ final class NativeVoiceAudioTrack implements NativeVoicePlayback.Sink {
     private final AudioTrack track;
     private long wraps, lastHead;
     private final int preferredId;
+    private final NativeVoiceDeviceRoute.Pin preferred;
     private int observedRoute = -1;
     private boolean started;
     private boolean closed;
@@ -17,6 +18,7 @@ final class NativeVoiceAudioTrack implements NativeVoicePlayback.Sink {
     /** Constructed by NativeVoicePlayback's worker, never by the main thread. */
     NativeVoiceAudioTrack(int rate, int channels, int maximumBufferedFrames, AudioDeviceInfo device) {
         preferredId = device == null ? -1 : device.getId();
+        preferred=device==null?null:NativeVoiceDeviceRoute.pin(device,false);
         int mask = channels == 1 ? AudioFormat.CHANNEL_OUT_MONO : AudioFormat.CHANNEL_OUT_STEREO;
         int minimum = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT);
         if (minimum <= 0) throw new IllegalStateException("PCM device format unavailable");
@@ -34,6 +36,17 @@ final class NativeVoiceAudioTrack implements NativeVoicePlayback.Sink {
         if (device != null && !track.setPreferredDevice(device)) {
             track.release(); throw new IllegalStateException("Selected output device unavailable");
         }
+        if(preferred!=null)try{
+            // The constructor runs on the playback worker before publication
+            // under the playback gate. Verify routing on an empty track before
+            // any PCM is queued; do not make Stop wait inside a write lock.
+            track.play();started=true;long until=android.os.SystemClock.elapsedRealtime()+350;
+            while(track.getRoutedDevice()==null){
+                if(Thread.currentThread().isInterrupted()||android.os.SystemClock.elapsedRealtime()>=until)throw new IllegalStateException("Selected output route not established");
+                try{Thread.sleep(10);}catch(InterruptedException stopped){Thread.currentThread().interrupt();throw new IllegalStateException("Output selection interrupted",stopped);}
+            }
+            checkRoute();
+        }catch(RuntimeException|LinkageError failure){try{track.pause();track.flush();}finally{track.release();}throw failure;}
     }
     @Override public int write(short[] samples, int offset, int count) {
         if (closed) throw new IllegalStateException("PCM sink closed");
@@ -42,16 +55,16 @@ final class NativeVoiceAudioTrack implements NativeVoicePlayback.Sink {
         if (written < 0) throw new IllegalStateException("PCM write failed:" + written);
         return written;
     }
-    @Override public void play() { track.play(); started = true; checkRoute(); }
+    @Override public void play() { if(!started){track.play(); started = true;} checkRoute(); }
     private void checkRoute() {
         if (!started) return;
         AudioDeviceInfo actual = track.getRoutedDevice();
         if (actual == null) {
-            if (observedRoute != -1) throw new IllegalStateException("Audio route disconnected");
+            if (preferred!=null||observedRoute != -1) throw new IllegalStateException("Audio route disconnected");
             return;
         }
         int id = actual.getId();
-        if ((preferredId != -1 && preferredId != id) || (observedRoute != -1 && observedRoute != id))
+        if ((preferred!=null&&!preferred.matches(actual))||(preferredId != -1 && preferredId != id) || (observedRoute != -1 && observedRoute != id))
             throw new IllegalStateException("Audio route changed");
         observedRoute = id;
     }

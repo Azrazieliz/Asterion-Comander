@@ -19,6 +19,8 @@ final class ControlAssistantPreferences {
     private static SharedPreferences prefs(Context ctx){
         return ctx.getSharedPreferences(STORE,Context.MODE_PRIVATE);
     }
+    static void watchOwnerSettings(Context ctx,SharedPreferences.OnSharedPreferenceChangeListener listener){prefs(ctx).registerOnSharedPreferenceChangeListener(listener);}
+    static void unwatchOwnerSettings(Context ctx,SharedPreferences.OnSharedPreferenceChangeListener listener){prefs(ctx).unregisterOnSharedPreferenceChangeListener(listener);}
     static String effort(Context ctx){
         String value=prefs(ctx).getString(EFFORT,"balanced");
         if("fast".equals(value)||"balanced".equals(value)||"deep".equals(value))

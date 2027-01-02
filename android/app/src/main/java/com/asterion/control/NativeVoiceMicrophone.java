@@ -43,8 +43,10 @@ final class NativeVoiceMicrophone implements AutoCloseable {
     final class TurnCapture implements NativeVoiceRuntime.Capture{
         private long retiredThrough,lastBegun;
         private final boolean sourceReceiptEnabled;
+        private final NativeVoiceDeviceRoute.Selection routes;
         private AcceptedPcmReceipt sourceReceipt;
-        private TurnCapture(boolean sourceReceiptEnabled){this.sourceReceiptEnabled=sourceReceiptEnabled;}
+        private TurnCapture(boolean sourceReceiptEnabled,NativeVoiceDeviceRoute.Selection routes){this.sourceReceiptEnabled=sourceReceiptEnabled;this.routes=java.util.Objects.requireNonNull(routes);}
+        NativeVoiceDeviceRoute.Selection routes(){return routes;}
         AcceptedPcmReceipt takeSourceReceipt(long epoch){synchronized(gate){if(sourceReceipt==null||sourceReceipt.epoch()!=epoch)return null;AcceptedPcmReceipt exact=sourceReceipt;sourceReceipt=null;return exact;}}
         void retireSourceReceipt(){synchronized(gate){sourceReceipt=null;}}
         @Override public void stop(long epoch){
@@ -61,8 +63,9 @@ final class NativeVoiceMicrophone implements AutoCloseable {
         }
         private boolean belongsTo(NativeVoiceMicrophone owner){return NativeVoiceMicrophone.this==owner;}
     }
-    TurnCapture turnCapture(){return new TurnCapture(false);}
-    TurnCapture turnCapture(boolean includeAcceptedSourceReceipt){return new TurnCapture(includeAcceptedSourceReceipt);}
+    TurnCapture turnCapture(){return turnCapture(false);}
+    TurnCapture turnCapture(boolean includeAcceptedSourceReceipt){return turnCapture(includeAcceptedSourceReceipt,NativeVoiceDeviceRoute.Selection.SYSTEM);}
+    TurnCapture turnCapture(boolean includeAcceptedSourceReceipt,NativeVoiceDeviceRoute.Selection routes){routes.validate(context);return new TurnCapture(includeAcceptedSourceReceipt,routes);}
     private static final class Session{
         final NativeVoiceRuntime runtime;final long epoch;final TurnCapture capture;
         final NativeVoiceKernelEngine.ActiveBinding binding;final BooleanSupplier owner;final NativeWakeGate.Endpoint endpoint;final boolean nativeBoundary;
@@ -118,6 +121,7 @@ final class NativeVoiceMicrophone implements AutoCloseable {
     }
     void begin(TurnCapture capture,NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,BooleanSupplier owner,boolean detectEnd){
         if(capture==null||!capture.belongsTo(this))throw new SecurityException("Capture runtime identity required");
+        capture.routes.validate(context);
         Session s=new Session(capture,runtime,epoch,binding,owner,detectEnd);
         synchronized(gate){
             if(epoch<=capture.retiredThrough||epoch<=capture.lastBegun||closed||uncertain||session!=null||!DEVICE.compareAndSet(null,this))
@@ -149,6 +153,8 @@ final class NativeVoiceMicrophone implements AutoCloseable {
                 if(created.getState()!=AudioRecord.STATE_INITIALIZED||created.getSampleRate()!=rate||
                     created.getChannelCount()!=channels||created.getAudioFormat()!=AudioFormat.ENCODING_PCM_16BIT)
                     throw new IllegalStateException("Android changed the admitted source PCM profile");
+                AudioDeviceInfo preferred=NativeVoiceDeviceRoute.resolve(context,s.capture.routes.input());
+                if(preferred!=null&&!created.setPreferredDevice(preferred))throw new IllegalStateException("Selected microphone unavailable");
                 s.record=created;handedOff=true;
                 s.bufferFrames=created.getBufferSizeInFrames();
                 if(s.bufferFrames<=0)throw new IllegalStateException("Unknown microphone buffer extent");
@@ -169,6 +175,7 @@ final class NativeVoiceMicrophone implements AutoCloseable {
         if(device==null){
             if(requireRoute||s.route!=-1)throw new IllegalStateException("Microphone route unavailable");
         }else{
+            if(s.capture.routes.input()!=null&&!s.capture.routes.input().matches(device))throw new IllegalStateException("Selected microphone route changed");
             int id=device.getId();
             if(s.route!=-1&&s.route!=id)throw new IllegalStateException("Microphone route changed");
             s.route=id;
@@ -201,6 +208,12 @@ final class NativeVoiceMicrophone implements AutoCloseable {
             }
             if(s.retired)return;
             ownerCheck(s);open(s);
+            if(s.capture.routes.input()!=null){
+                // No PCM is admitted while Android settles the explicitly selected device.
+                long until=android.os.SystemClock.elapsedRealtime()+350;
+                while(true){ownerCheck(s);synchronized(gate){verifyLocked(s,false);if(s.route!=-1)break;}
+                    if(android.os.SystemClock.elapsedRealtime()>=until)throw new IllegalStateException("Selected microphone route not established");Thread.sleep(10);}
+            }
             if(!s.runtime.captureStarted(s.epoch))return;
             NativeVoiceInputPump.Result result=NativeVoiceInputPump.run(new NativeVoiceInputPump.Source(){
                 @Override public void verify(){

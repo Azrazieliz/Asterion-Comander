@@ -509,11 +509,35 @@ fn event_answer_surfaces(scene:&Value,proof:&Value,event:&str,work:&mut u64)->(V
   for r in super::source_native_event_route_receipt::routes_from_candidate(&row["actualOriginalSourceProof"],event){if !allowed.contains(r.id.as_str()){continue;}let key=r.id.clone();if routes.get(&key).is_some_and(|old|old!=&r){complete=false;continue;}routes.insert(key,r);}
  }
  if routes.len()!=allowed.len(){complete=false;}
- let mut surfaces=BTreeSet::new();for r in routes.into_values(){let mut names=BTreeMap::<String,String>::new();for(_,id,_)in &r.bindings{if *work==0{complete=false;break;}*work-=1;if !checked(&scene["occurrences"][id]){complete=false;break;}let source=&scene["occurrences"][id];let exact=source["sourceCues"].as_array().into_iter().flatten().filter(|cue|crate::cognition::workspace::visual_context_graph::source_identity_cue_can_name(source,cue)&&cue["authority"].as_str().is_some_and(|a|!["hypothesis","conditional","candidate","model"].iter().any(|k|a.contains(k)))&&cue["sourceFacts"].as_array().is_some_and(|a|!a.is_empty())).filter_map(|cue|cue["text"].as_str()).collect::<BTreeSet<_>>();let name=if exact.len()==1{exact.first().unwrap().to_string()}else{format!("original source observation {}",id.chars().take(12).collect::<String>())};names.insert(id.clone(),name);}
+ let mut surfaces=BTreeSet::new();for r in routes.into_values(){let mut names=BTreeMap::<String,String>::new();for(_,id,_)in &r.bindings{if *work==0{complete=false;break;}*work-=1;if !checked(&scene["occurrences"][id]){complete=false;break;}let source=&scene["occurrences"][id];let exact=source["sourceCues"].as_array().into_iter().flatten().filter(|cue|crate::cognition::workspace::visual_context_graph::source_identity_cue_can_name(source,cue)&&cue["authority"].as_str().is_some_and(|a|!["hypothesis","conditional","candidate","model"].iter().any(|k|a.contains(k)))&&cue["sourceFacts"].as_array().is_some_and(|a|!a.is_empty())).filter_map(|cue|cue["text"].as_str()).collect::<BTreeSet<_>>();let name=if exact.len()==1{exact.first().unwrap().to_string()}else{"unlabelled original source observation".into()};names.insert(id.clone(),name);}
   if r.bindings.iter().any(|(_,id,_)|!names.contains_key(id)){complete=false;continue;}
-  let mut roles=Vec::new();for(role,id,negative)in &r.bindings{let name=&names[id];let distinct=names.values().filter(|n|*n==name).count()>1;roles.push(format!("{}: {}{}{}",role.replace('_'," "),if *negative{"not "}else{""},name,if distinct{format!(" (source reference {})",id.chars().take(12).collect::<String>())}else{String::new()}));}
-  let meaning=r.predicates.iter().map(|(p,negative)|format!("{}‘{}’",if *negative{"not "}else{""},p.replace('_'," "))).collect::<Vec<_>>().join(" / ");surfaces.insert(format!("source-attributed event {meaning} with {} (not an independently confirmed physical action)",roles.join("; ")));
+  let mut roles=Vec::new();for(role,id,negative)in &r.bindings{let name=&names[id];// Every role retains its source identity, including across alternative events whose single participants have identical names.
+let handle=crate::cognition::workspace::visual_context_graph::source_occurrence_handle(scene,id);roles.push(format!("{}: {}{} (source reference {})",role.replace('_'," "),if *negative{"not "}else{""},name,handle));}
+  let meaning=r.predicates.iter().map(|(p,negative)|format!("{}‘{}’",if *negative{"not "}else{""},p.replace('_'," "))).collect::<Vec<_>>().join(" / ");surfaces.insert(format!("source-attributed event {meaning} with {} (source event {event}; not an independently confirmed physical action)",roles.join("; ")));
  }(surfaces.into_iter().collect(),complete)
+}
+/// Constant-only questions still have original mention identities and
+/// joint source bindings. Do not lose these when there is no query variable.
+fn source_constant_mention_surfaces(scene:&Value,proof:&Value)->Vec<String>{
+ let mut rows=BTreeMap::new();
+ for r in proof["actualOriginalConstantSourceMentionBindings"].as_array().into_iter().flatten(){
+  let m=&r["actualOriginalNativeSourceMention"];
+  let(Some(key),Some(literal),Some(id))=(m["key"].as_str(),m["literal"].as_str(),r["actualOriginalSourceOccurrenceId"].as_str())else{continue;};
+  if !checked(&scene["occurrences"][id]){continue;}
+  let handle=crate::cognition::workspace::visual_context_graph::source_occurrence_handle(scene,id);
+  let span=m["source_span"].as_array().and_then(|v|Some((v.first()?.as_u64()?,v.get(1)?.as_u64()?)));
+  rows.entry((span,key,id)).or_insert_with(||format!("‘{literal}’{} = source {handle}",span.map(|(a,b)|format!(" (request bytes {a}–{b})")).unwrap_or_default()));
+ }
+ rows.into_values().collect()
+}
+#[cfg(test)]
+#[test]
+fn equal_named_constant_roles_keep_distinct_original_source_bindings(){
+ let scene=json!({"occurrences":{"same-prefix0-first":{"scope":{},"sourceFacts":[1]},"same-prefix0-second":{"scope":{},"sourceFacts":[2]}}});
+ let binding=|id:&str|json!({"actualOriginalConstantSourceMentionBindings":[{"actualOriginalNativeSourceMention":{"key":"first-role","literal":"Funnel","source_span":[0,6]},"actualOriginalSourceOccurrenceId":id}]});
+ let a=source_constant_mention_surfaces(&scene,&binding("same-prefix0-first"));
+ let b=source_constant_mention_surfaces(&scene,&binding("same-prefix0-second"));
+ assert_ne!(a,b);assert!(a[0].contains("same-prefix0-first")&&b[0].contains("same-prefix0-second"));
 }
 /// Preserve each joint answer as a tuple, rather than combining the
 /// independent marginal labels of several competing source bindings.
@@ -535,11 +559,12 @@ fn source_tuple_answer_text(scene:&Value,proofs:&[Value],grant:&Value,c:&AtomicB
             for w in p["actualOriginalJointSourceAtomWitnesses"].as_array().into_iter().flatten(){
                 let proof=&w["actualOriginalSourceProof"];for(a,b)in proof["actualCurrentSourceRoleJoinCanonicalKeys"].as_object().into_iter().flatten(){if b==id&&checked(&scene["occurrences"][a]){original_ids.insert(a.clone());}}
             }
-            let observations=original_ids.iter().map(|id|{let short=id.chars().take(12).collect::<String>();let pos=coord(&scene["occurrences"][id]).map(|b|format!(", position [{:.3}, {:.3}] in its own source",(b[0]+b[2])/2.,(b[1]+b[3])/2.)).unwrap_or_default();format!("{short}{pos}")}).collect::<Vec<_>>().join(" / ");
+            let observations=original_ids.iter().map(|id|{let short=crate::cognition::workspace::visual_context_graph::source_occurrence_handle(scene,id);let pos=coord(&scene["occurrences"][id]).map(|b|format!(", position [{:.3}, {:.3}] in its own source",(b[0]+b[2])/2.,(b[1]+b[3])/2.)).unwrap_or_default();format!("{short}{pos}")}).collect::<Vec<_>>().join(" / ");
             operands.push(format!("{var} = {name} (original source observation(s): {observations})"));
         }else{operands.push(format!("{var} = {value}"));}
     }
     for event in p["actualOriginalNativeEventReferenceBindings"].as_array().into_iter().flatten().filter_map(|r|r["actualConditionalCanonicalSourceEventIdentity"].as_str()){if !presented_events.insert(event.into()){continue;}let(surfaces,covered)=event_answer_surfaces(scene,p,event,&mut work);complete&=covered;if !surfaces.is_empty(){operands.push(surfaces.join("; competing source interpretation: "));}}
+    operands.extend(source_constant_mention_surfaces(scene,p));
     let cross=p["actualOriginalJointSourceAtomWitnesses"].as_array().into_iter().flatten().any(|w|w["actualOriginalSourceProof"]["actualCurrentSourceRoleJoinUsesCrossSourceContext"]==true);
     let joined=p["actualOriginalJointSourceAtomWitnesses"].as_array().into_iter().flatten().any(|w|w["actualOriginalSourceProof"]["actualCurrentSourceRoleJoinCanonicalKeys"].is_object());
     let qualifier=if cross{"; dependent on the selected original cross-source role correspondence, not same physical object or coordinate scope"}else if joined{"; independently revalidated same-projection aliases in this source interpretation"}else{""};

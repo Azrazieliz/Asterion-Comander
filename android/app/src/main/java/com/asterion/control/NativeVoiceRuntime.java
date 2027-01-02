@@ -66,6 +66,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             default void completeProgressive(String text,String nativeLanguage,String exactExpression,boolean objectiveFulfilled,String exactNativeFinal){complete(text,nativeLanguage,exactExpression,objectiveFulfilled);}
             void failed(String reason);
             default void reviewRequired(){failed("owner_review_required");}
+            default void presentationOnly(){failed("no_speakable_response");}
         }
         boolean submit(long epoch, String text, String language, Reply reply);
         default boolean submit(long epoch,Recognition recognition,Reply reply){return submit(epoch,recognition.transcript(),recognition.language(),reply);}
@@ -331,6 +332,14 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                                     pendingReply=false;String locale=canonicalLanguage(nativeLanguage);if(locale.isEmpty()||"und".equals(locale))locale=result.language();
                                     pendingFinal=new FinalReply(text,locale,exactExpression,objectiveFulfilled,exactNativeFinal);
                                     dispatchProgressiveFinalIfReady(turn);
+                                }
+                            }
+                            @Override public void presentationOnly(){
+                                synchronized(gate){
+                                    if(!live(turn)||!pendingReply)return;
+                                    try{engine.validateRecognitionForDispatch(id,result);}
+                                    catch(Exception problem){pendingReply=false;terminate(turn,State.FAILED,engineFailure("recognition_authority_retired",problem));return;}
+                                    pendingReply=false;replyOrigin="canonical_display_only";terminate(turn,State.STOPPED,"canonical_response_without_speech");
                                 }
                             }
                             @Override public void reviewRequired(){

@@ -62,7 +62,7 @@ fn edit_plan(q:&Value,model:&Value,edits:&[Value],b:&mut asterion_store::owned_i
  let digest=hash(&serde_json::to_vec(&body).map_err(|e|e.to_string())?);
  Ok(json!({"schema":"asterion.control.office-owner-review-plan/1","state":"review-required","body":body,"planSha256":digest,"ownerReviewRequired":true,"originalSourceModified":false,"candidateProduced":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
 }
-fn pack_verified(p:&Package,b:&mut asterion_store::owned_inference::Budget,c:&AtomicBool)->Result<Vec<u8>,String>{
+pub(super) fn pack_verified(p:&Package,b:&mut asterion_store::owned_inference::Budget,c:&AtomicBool)->Result<Vec<u8>,String>{
  let mut writer=zip::ZipWriter::new(Cursor::new(Vec::new()));let options=zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
  for(path,bytes)in p{stop(c)?;b.charge(bytes.len() as u64*6+1,c).map_err(|e|e.to_string())?;if path.ends_with('/'){writer.add_directory(path,options).map_err(|e|e.to_string())?;}else{writer.start_file(path,options).map_err(|e|e.to_string())?;writer.write_all(bytes).map_err(|e|e.to_string())?;}}
  let bytes=writer.finish().map_err(|e|e.to_string())?.into_inner();b.reserve(bytes.len() as u64*12+128).map_err(|e|e.to_string())?;

@@ -87,7 +87,7 @@ def test_both_remote_paths_use_local_pinch_and_exact_acknowledgement():
     web=(ROOT/"asterion_remote/static/app.js").read_text(encoding="utf-8")
     html=(ROOT/"asterion_remote/static/index.html").read_text(encoding="utf-8")
     assert "MotionEvent.ACTION_POINTER_DOWN" in native and "viewport.transform(" in native
-    assert "submitted.consume(quickText.getText().toString(),draftRevision,true)" in native
+    assert "submitted.consume(quickText.getText(),draftRevision,true)" in native
     assert "viewport.point(event.getX(),event.getY()" in native
     assert "desktopZoomTransform(desktopZoom" in web and "if(multi){pressed=null;" in web
     assert "revision===desktopDraftRevision" in web and "result?.ok!==true" in web

@@ -25,9 +25,9 @@ final class BrowserWorkerShield {
     private static final class Scope {
         final ServiceWorkerController controller;
         final Map<WebView,Page> pages=new ConcurrentHashMap<>();
-        final boolean privateProfile;
+        final boolean privateProfile;final String profileName;
         volatile boolean retired;
-        Scope(ServiceWorkerController controller,boolean privateProfile){this.controller=controller;this.privateProfile=privateProfile;}
+        Scope(ServiceWorkerController controller,String profileName){this.controller=controller;this.profileName=profileName;this.privateProfile=profileName!=null;}
     }
     // Profile controllers are process-global. Keep a single broker per
     // actual profile; no individual Activity owns or replaces that client.
@@ -66,6 +66,7 @@ final class BrowserWorkerShield {
         }
     };
     private static WebResourceResponse guardedWorkerResult(Scope scope,WebResourceResponse result){
+        if(BrowserIdentityProfiles.retired(scope.profileName))return closedPrivateProfile();
         if(scope.privateProfile)return scope.retired?closedPrivateProfile():result;
         WebResourceResponse clearing=pendingNormalClear();
         return clearing==null?result:clearing;
@@ -110,7 +111,7 @@ final class BrowserWorkerShield {
                     if(profile!=null)return;
                     controller=ServiceWorkerController.getInstance();
                 }
-                Scope fresh=new Scope(controller,profile!=null);
+                Scope fresh=new Scope(controller,profile);
                 controller.setServiceWorkerClient(new ServiceWorkerClient(){
                     @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
                         return intercept(fresh,request);

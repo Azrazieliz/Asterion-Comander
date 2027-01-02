@@ -114,6 +114,15 @@ pub(super) fn unified_artifact_statements(v:&Value)->Vec<String>{source_unified_
 pub(super) fn unified_auditory_statements(v:&Value)->Vec<String>{source_unified_scene::auditory_statements(v)}
 pub(super) fn source_identity_cue_can_name(o:&Value,c:&Value)->bool{source_unified_scene::source_cue_can_name(o,c)}
 pub(super) fn source_identity_is_prose_content(o:&Value)->bool{source_unified_scene::original_source_prose_content(o)}
+/// Presentation is not identity: different original occurrences can have
+/// equal cues, equal projected coordinates, or a common ID prefix. A short
+/// handle is used only if it uniquely denotes the canonical occurrence in
+/// this admitted scene. Otherwise keep its entire original ID.
+pub(super) fn source_occurrence_handle(scene:&Value,id:&str)->String{
+ let short=id.chars().take(12).collect::<String>();
+ if scene["occurrences"].as_object().is_some_and(|rows|rows.contains_key(id)&&rows.keys().any(|other|other!=id&&other.starts_with(&short))){id.to_owned()}else{short}
+}
+
 pub(super) fn learned_source_property_atoms(o:&Value)->Vec<Value>{source_unified_scene::learned_property_atoms(o)}
 pub(super) fn learned_source_typed_class_bridge(o:&Value,bridge:&Value)->Option<Value>{source_unified_scene::typed_learned_class_bridge(o,bridge)}
 pub(super) fn align_direct_pixel_reference(attributes:&[Value],phrase:&str,work:&mut u64,memory:u64,c:&AtomicBool)->Result<(Vec<Value>,bool),String>{source_direct_pixel_projection::align_reference(attributes,phrase,work,memory,c)}

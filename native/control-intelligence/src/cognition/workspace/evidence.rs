@@ -6,6 +6,7 @@ use super::*;
 #[path="evidence/pixel_source.rs"] mod pixel_source;
 #[path="evidence/document_span_cache.rs"] mod document_span_cache;
 #[path="evidence/pdf_text_frames.rs"] mod pdf_text_frames;
+#[path="evidence/nexus_record.rs"] mod nexus_record;
 pub(super) use pdf_text_frames::page_lines as original_pdf_page_lines;
 #[path="evidence/source_packet_cache.rs"] mod source_packet_cache;
 #[path="source_epoch_anchor_provenance.rs"]
@@ -1025,6 +1026,9 @@ impl Evidence{
     /// Callers consuming large sources must use their renewable cursor and
     /// working allocation, not silently lose later original source bodies.
     pub(super) fn explanatory_document_refs(&self)->Result<Vec<(&str,&str,String,&str)>,String>{
+        // A selected Nexus native record is a structured source, not
+        // a prose copy of its transport/provenance envelope. Its exact
+        // original record is admitted through the selected pointer below.
         Ok(self.verified_document_identities()?.iter().filter(|r|!r.structured_body).map(|r|{let s=&self.sources[r.source_index];(s.source_root.as_str(),s.source_sha256.as_str(),r.scope.clone(),s.text.as_str())}).collect())
     }
     /// Exact selected original documents for artifact/table projection.
@@ -1108,11 +1112,26 @@ impl Evidence{
                 scope_row["sourceBytes"]=json!(source.text.len());
             }
             scopes.push(scope_row);
-            if source.text.len() as u64<=(if documents_only{available}else{max_source_bytes})&&serde_json::from_str::<Value>(&source.text).ok().is_some_and(|v|v.is_object()||v.is_array()){
+            if source.text.len() as u64<=(if documents_only{available}else{max_source_bytes}){
+             if let Some(parsed)=serde_json::from_str::<Value>(&source.text).ok().filter(|v|v.is_object()||v.is_array()){
                 if documents_only{available=available.saturating_sub(source.text.len() as u64);}
-                observations.push(json!({"sourceId":source.source_root,"sourceKind":kind,"sourceScopeDigest":scope,
+                let mut observation=json!({"sourceId":source.source_root,"sourceKind":kind,"sourceScopeDigest":scope,
                     "sourceSha256":source.source_sha256,"sourceJson":source.text,
-                    "originalSourceSelected":true,"externalEffectsAuthorized":false}));
+                    "originalSourceSelected":true,"externalEffectsAuthorized":false});
+                if source.source_root.starts_with("reviewed-nexus-record:")&&nexus_record::structured(&parsed){
+                    // Provenance is not an extra package record or an
+                    // independent scientific witness. The already validated
+                    // wrapper remains byte-pinned; only the actual selected
+                    // native record participates in structured discovery.
+                    observation["selectedPointers"]=json!(["/actualOriginalNativeRecord"]);
+                    observation["actualOriginalNexusPackageSha256"]=parsed["actualOriginalPackageSha256"].clone();
+                    observation["actualOriginalNexusRecordDigest"]=parsed["actualOriginalRecordDigest"].clone();
+                    observation["actualOriginalNexusPackageRevision"]=parsed["actualOriginalPackageRevision"].clone();
+                    observation["wholePackageUnderstood"]=json!(false);
+                    observation["separateRetentionAuthorized"]=json!(false);
+                }
+                observations.push(observation);
+             }
             }
         }
         Ok((json!(observations),json!(scopes)))
@@ -1499,7 +1518,7 @@ impl Evidence{
                 let mut source:Source=decode(row,"reviewed source evidence")?;
                 materialize_exact_visual_source_body_references(&source.source_root,&source.source_revision,&source.source_sha256,&source.kind,&source.text,&mut source.facts,memory)?;
                 if source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){return Err("E_EVIDENCE: exact reviewed source bytes required".into());}
-            source.historical_owner_provenance()?;source.elysium_canonical_assistant_provenance()?;source.browser_provenance()?;source.transition()?;source.local_work_result()?;source.relative_scene_provenance()?;source.semantic_scene_provenance()?;source.diagram_topology_provenance()?;source.visual_language_context_provenance()?;source.scene_continuity_provenance()?;source.open_visual_concept_provenance()?;source.visual_source_memory_provenance()?;source.source_objective_projection_provenance()?;source.original_pixel_source_provenance()?;source.document_visual_panel_provenance()?;source.highres_projected_video_provenance()?;source.audiovisual_source_context_provenance()?;source.stereo_source_depth_provenance()?;source.stereo_spatial_map_provenance()?;source.original_source_visibility_provenance()?;source.exact_decoded_raster_equivalence_provenance()?;source.native_screen_detail_projection_provenance()?;source.original_pdf_grayscale_replication_provenance()?;source.original_pdf_rgb_page_provenance()?;source.selected_pdf_text_source_provenance()?;source.selected_office_document_provenance()?;source.original_office_composition_provenance()?;source.original_office_embedded_picture_provenance()?;source.articulated_source_part_provenance()?;source.original_recording_attention_provenance()?;source.original_recording_visual_text_provenance()?;source.original_recording_speech_source_provenance()?;source.original_recording_visual_working_clock_provenance()?;source.original_source_contour_layering_provenance()?;source.original_source_layout_affordance_provenance()?;source.original_source_reflection_provenance()?;source.original_source_monocular_perspective_provenance()?;source.elysium_foreground_conversation_provenance()?;source.elysium_visual_attachment_provenance()?;source.elysium_camera_photo_provenance()?;source.elysium_voice_source_provenance()?;source.elysium_untranscribed_acoustic_source_provenance()?;source.elysium_reviewed_voice_text_correction()?;source.explicit_preview_endpoint_provenance()?;source.continuous_screen_tracker_provenance()?;
+            source.historical_owner_provenance()?;source.elysium_canonical_assistant_provenance()?;source.browser_provenance()?;source.transition()?;source.local_work_result()?;source.relative_scene_provenance()?;source.semantic_scene_provenance()?;source.diagram_topology_provenance()?;source.visual_language_context_provenance()?;source.scene_continuity_provenance()?;source.open_visual_concept_provenance()?;source.visual_source_memory_provenance()?;source.source_objective_projection_provenance()?;source.original_pixel_source_provenance()?;source.document_visual_panel_provenance()?;source.highres_projected_video_provenance()?;source.audiovisual_source_context_provenance()?;source.stereo_source_depth_provenance()?;source.stereo_spatial_map_provenance()?;source.original_source_visibility_provenance()?;source.exact_decoded_raster_equivalence_provenance()?;source.native_screen_detail_projection_provenance()?;source.original_pdf_grayscale_replication_provenance()?;source.original_pdf_rgb_page_provenance()?;source.selected_pdf_text_source_provenance()?;nexus_record::validate(&source.source_root,&source.source_revision,&source.source_sha256,&source.kind,&source.text,!source.facts.is_empty()||!source.rules.is_empty()||!source.grammar_sources.is_empty())?;source.selected_office_document_provenance()?;source.original_office_composition_provenance()?;source.original_office_embedded_picture_provenance()?;source.articulated_source_part_provenance()?;source.original_recording_attention_provenance()?;source.original_recording_visual_text_provenance()?;source.original_recording_speech_source_provenance()?;source.original_recording_visual_working_clock_provenance()?;source.original_source_contour_layering_provenance()?;source.original_source_layout_affordance_provenance()?;source.original_source_reflection_provenance()?;source.original_source_monocular_perspective_provenance()?;source.elysium_foreground_conversation_provenance()?;source.elysium_visual_attachment_provenance()?;source.elysium_camera_photo_provenance()?;source.elysium_voice_source_provenance()?;source.elysium_untranscribed_acoustic_source_provenance()?;source.elysium_reviewed_voice_text_correction()?;source.explicit_preview_endpoint_provenance()?;source.continuous_screen_tracker_provenance()?;
             if source.kind=="reviewed-static-artifact"{if !source.facts.is_empty()||!source.rules.is_empty()||source.text.len()>8*1024*1024{return Err("E_EVIDENCE: exact reviewed static source extent and scope".into());}let row:Value=serde_json::from_str(&source.text).map_err(|e|e.to_string())?;super::binary_meaning::validate_source(&row,&source.source_root,&source.source_revision)?;}
             if source.kind=="retained-conditional-document"{
                 let grammar=source.grammar_sources.iter().map(String::as_str).collect::<BTreeSet<_>>();
@@ -1898,6 +1917,18 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let (root,revision,sha,kind)=(source.source_root.clone(),source.source_revision.clone(),source.source_sha256.clone(),source.kind.clone());
     if kind=="reviewed-static-artifact"{
         s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,"assertionCount":0,"ruleCount":0,"basis":"authenticated exact selected original artifact static report, source-meaning projection only","sourceTruthIndependentlyEstablished":false,"actualArtifactExecutionEstablished":false,"externalEffectsAuthorized":false}));s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);return Ok(());
+    }
+    // Never run sentence-prose acquisition on the metadata wrapper of
+    // an exact typed record. The original source SHA remains that of the
+    // full reviewed envelope; structured source consumers receive only its
+    // selected original-record pointer. Legacy textual projections retain
+    // their previous behavior, without attaining structured authority.
+    if root.starts_with("reviewed-nexus-record:")&&nexus_record::validate(&root,&revision,&sha,&kind,&source.text,!source.facts.is_empty()||!source.rules.is_empty()||!source.grammar_sources.is_empty())?{
+        s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
+            "sourceMediaForm":"exact-typed-native-record","selectedPointers":["/actualOriginalNativeRecord"],"assertionCount":0,"ruleCount":0,
+            "basis":"exact immutable selected original native record, available for structured reasoning only; wrapper metadata is not authored record prose",
+            "sourceTruthIndependentlyEstablished":false,"wholePackageUnderstood":false,"separateRetentionAuthorized":false,"externalEffectsAuthorized":false}));
+        s.evidence.pending=None;s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
     }
     if kind=="document"&&is_vector_document(&source.text)&&source.facts.is_empty()&&source.rules.is_empty(){
         if sha!=asterion_store::persistence::hash(source.text.as_bytes()){return Err("E_EVIDENCE: original vector source changed".into());}

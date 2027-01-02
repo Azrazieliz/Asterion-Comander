@@ -472,10 +472,12 @@ int shown=0;
             JSONObject answers=r.getJSONObject("answers"),meaning=r.getJSONObject("meaning"),grounding=r.getJSONObject("grounding"),p=answers.getJSONObject("wholeProjectIntent");
             String objective=p.getString("originalObjective"),source=p.getString("sourceRoot"),pin=p.getString("originalObjectiveSha256");
             JSONObject learned=null;boolean ordinaryIntent="original-whole-project-intent-review".equals(answers.opt("status"))&&"construct-original-whole-project".equals(meaning.opt("act"));
-            java.util.List<ControlGeneratedSourcePortfolio.Choice> candidates=ControlGeneratedSourcePortfolio.interaction(r,objective,source);
-            if(candidates.size()==1&&Boolean.TRUE.equals(candidates.get(0).preview().opt("actualOriginalSourceOriginatedByNativeGeneration")))
+            var assessment=ControlGeneratedSourcePortfolio.assessInteraction(r,objective,source);
+            java.util.List<ControlGeneratedSourcePortfolio.Choice> candidates=assessment.choices();
+            if(assessment.unavailable()==0&&candidates.size()==1&&Boolean.TRUE.equals(candidates.get(0).preview().opt("actualOriginalSourceOriginatedByNativeGeneration")))
                 learned=ControlWholeProjectGoal.exactLearnedSourceArtifact(candidates.get(0).preview(),objective);
-            if(!ordinaryIntent&&candidates.isEmpty()||
+            boolean unreviewableConstruction=assessment.unavailable()>0&&"original-native-construction-unresolved".equals(answers.opt("status"))&&"construct-original-native-mechanism".equals(meaning.opt("act"));
+            if(!ordinaryIntent&&candidates.isEmpty()&&!unreviewableConstruction||
                !"asterion.control.ordinary-whole-project-intent-proposal/1".equals(p.opt("schema"))||!source.equals(meaning.opt("utteranceSource"))||!source.equals(grounding.opt("utteranceSource"))||
                !NexusLibraryProtocol.hash(objective.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(pin)||!pin.equals(meaning.opt("originalObjectiveSha256"))||
                exactObjective!=null&&!objective.equals(exactObjective)&&!objective.equals(exactObjective.strip())||
@@ -485,6 +487,7 @@ int shown=0;
             JSONObject proposal=new JSONObject().put("sourceRoot",source).put("originalObjectiveSha256",pin).put("reviewRequired",true);
             if(learned!=null)proposal.put("reviewedLearnedSourceArtifact",learned);
             if(!candidates.isEmpty())proposal.put("reviewedGeneratedSourceAlternatives",ControlGeneratedSourcePortfolio.savedPreviews(candidates));
+            if(assessment.unavailable()>0)proposal.put("unavailableGeneratedSourceAlternatives",assessment.unavailable()).put("generatedSourceReviewNotice",assessment.notice());
             return proposal;
         }catch(Exception invalid){return null;}
     }

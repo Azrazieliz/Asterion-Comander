@@ -177,7 +177,13 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         }catch(RuntimeException unavailable){return false;}
     }
     private void post(Runnable action){ui.post(()->{if(!closed)action.run();});}
+    private NativeVoiceDeviceRoute.Selection routes=NativeVoiceDeviceRoute.Selection.SYSTEM;
     boolean active(){return runtime!=null||pending!=null;}
+    String selectedRouteLabel(boolean input){return routes.label(input);}
+    void chooseAudioRoute(boolean input,NativeVoiceDeviceRoute.Pin chosen){
+        if(closed||active()||!lease.current())return;try{NativeVoiceDeviceRoute.resolve(app,chosen);routes=routes.with(input,chosen);view.state((input?"Microphone":"Reply output")+": "+routes.label(input)+". Start talking when ready; no audio route opened.");}
+        catch(RuntimeException unavailable){view.state("Selected audio device is no longer available. Review the current devices.");}
+    }
     String selectedInputLanguage(){return lease.foregroundInputLanguage(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(app)));}
     void chooseInputLanguage(NativeVoiceKernelEngine.ActiveBinding selected){
         if(closed||selected==null||!lease.current()||runtime!=null||pending!=null||!lease.chooseForegroundInputLanguage(selected.language()))return;
@@ -207,7 +213,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 if(selected!=null&&!selected.language().equals(selectedInputLanguage())){startWithWake(requestedWake);return;}
                 if(selected==null){wakeGate=null;view.state("No accepted local speech model is available for this language. Continue with text.");return;}
                 try{
-                    binding=selected;capture=microphone.turnCapture(true);continuity.arm(lease,binding);
+                    binding=selected;capture=microphone.turnCapture(true,routes);continuity.arm(lease,binding);
                     runtime=NativeVoiceControl.accepted(app,binding,capture,new NativeVoiceRuntime.Listener(){
                         public void changed(NativeVoiceRuntime.Status status){onStatus(status);}
                         public boolean wantsProvisionalHypotheses(){return wakeGate==null;}

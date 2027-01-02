@@ -962,6 +962,8 @@ public final class ElysiumOverlayService extends Service {
         sourceOptions.setOnClickListener(v->{
             session.pauseForSourceChange();java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
             labels.add("Input language · "+java.util.Locale.forLanguageTag(session.selectedInputLanguage()).getDisplayName());actions.add(()->chooseForegroundInputLanguage(ticket,lease,session,state::setText));
+            labels.add("Microphone · "+session.selectedRouteLabel(true));actions.add(()->chooseForegroundAudioRoute(ticket,lease,session,true,state::setText));
+            labels.add("Reply output · "+session.selectedRouteLabel(false));actions.add(()->chooseForegroundAudioRoute(ticket,lease,session,false,state::setText));
             if(lease.anchoredForeground()){if(lease.hasVisualObservation()){labels.add("Remove current screen observation");actions.add(()->{lease.detachVisualObservation();state.setText("Screen observation removed. The same foreground conversation remains available.");});}else if(lease.hasCameraPhoto()){labels.add("Remove reviewed camera photo");actions.add(()->{lease.detachCameraPhoto();state.setText("Camera photo removed.");});labels.add("Replace reviewed camera photo");actions.add(()->requestCameraPhoto(ticket,lease,""));}else{labels.add("Attach current authorized screen preview");actions.add(()->attachVisualToForeground(ticket,lease,session,state::setText));labels.add("Take a camera photo");actions.add(()->requestCameraPhoto(ticket,lease,""));}}
             if(lease.hasVisualObservation()){
                 boolean enabled=lease.contextualPreviewTurns();
@@ -1023,6 +1025,14 @@ public final class ElysiumOverlayService extends Service {
             }).setNegativeButton("Close",null).create();
             sources.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);sources.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);sources.show();
         });
+    }
+    private void chooseForegroundAudioRoute(long ticket,ElysiumScreenUnderstanding.Lease lease,ElysiumVisualVoiceSession session,boolean input,java.util.function.Consumer<String> state){
+        java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&!session.active()&&lease.current()&&translationVisible();
+        if(!valid.getAsBoolean())return;
+        try{java.util.List<NativeVoiceDeviceRoute.Pin> exact=NativeVoiceDeviceRoute.available(this,input);
+            android.app.AlertDialog chooser=translationDialog().setTitle(input?"Microphone for this voice session":"Reply output for this voice session").setItems(NativeVoiceDeviceRoute.labels(exact),(d,i)->{if(valid.getAsBoolean())session.chooseAudioRoute(input,i==0?null:exact.get(i-1));}).setNegativeButton("Cancel",null).create();
+            chooser.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);chooser.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);chooser.show();
+        }catch(RuntimeException unavailable){state.accept("Connected audio device selection is unavailable.");}
     }
     private void chooseForegroundInputLanguage(long ticket,ElysiumScreenUnderstanding.Lease lease,ElysiumVisualVoiceSession session,java.util.function.Consumer<String> state){
         java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&lease.current()&&translationVisible();

@@ -1596,7 +1596,7 @@ public final class MainActivity extends Activity {
     Runnable refresh=new Runnable(){public void run(){if(destroyed||!page.dialog.isShowing())return;ControlTorRouteService.State now=ControlTorRouteService.status();
       boolean held=ControlTorRouteService.ownerProtectionRequested(MainActivity.this);
       title.setText(held&&"off".equals(now.phase())?"Protection requested; restoration pending. "+now.detail():now.detail());
-      verification.setText("ip_verified".equals(now.phase())&&ControlTorRouteService.verifiedRoute()!=null&&ControlNexusRoutePublisher.hasCurrentRoute(MainActivity.this)?"Observed public exit: "+now.ip()+" · "+now.country()+". "+(now.ipReplaced()?"Direct IP replacement measured. ":"No direct baseline measured during recovery. ")+"DNS/IPv6 leak qualification remains separate.":now.tunnel()?"Android TUN retained; public exit and complete traffic coverage are not yet verified.":"No verified whole-phone public exit or Android traffic hold yet.");
+      verification.setText("ip_verified".equals(now.phase())&&ControlTorRouteService.verifiedRoute()!=null&&ControlNexusRoutePublisher.hasCurrentRoute(MainActivity.this)?ControlTorRouteIdentity.describeExit(now.ip(),now.independentIp(),now.country())+" "+(now.ipReplaced()?"IP replacement measured against the initial direct baseline on the comparable observed network. ":"No current comparable direct-network baseline. ")+"DNS/IPv6 leak qualification remains separate.":now.tunnel()?"Android TUN retained; public exit and complete traffic coverage are not yet verified.":"No verified whole-phone public exit or Android traffic hold yet.");
       nexusRoute.setText(switch(ControlNexusRoutePublisher.nexusRouteStatus(MainActivity.this)){
         case LOCAL_UNAVAILABLE -> "Nexus Download: no verified current Control protection route.";
         case PEER_UNAVAILABLE -> "Nexus Download: current approved partner identity unavailable. Review existing partner approval.";
@@ -2705,6 +2705,7 @@ public final class MainActivity extends Activity {
       page.gap(8);
       page.row("activity","Temporary foreground boost","Preserve your selected base mode",()->{applyPerformanceAction("boost");page.dialog.dismiss();showPerformanceWorkspace();});
       page.heading("Windows");
+      page.row("activity","Running processes and services","Observe actual CPU, memory, process identity and service relationships.",this::showWindowsSystemInventory);
       page.add(page.body,page.text("Priority changes affect only jobs started by Control.",13,DesignSystem.MUTED,false));
       page.row("activity","Review Windows work","Control-owned durable jobs, results and explicit stop requests",this::showWindowsManagedJobs);
       pcPerformanceActionStatus=page.text("",13,DesignSystem.TEXT,false);
@@ -3027,6 +3028,7 @@ public final class MainActivity extends Activity {
     page.row("storage","Send several prepared phone files","Select prepared copies and one authorized Windows folder.",this::promptPhoneBatch);
     page.row("storage","Transfer a folder","Prepare a folder for Windows or restore a received bundle.",this::showFolderTransferActions);
     page.heading("Manage Windows files");
+    page.row("search","Find Windows files","Search a selected folder by filename; open or receive only after choosing.",this::showWindowsFileSearch);
     page.row("storage","Read a Windows text file","Read exact original text without saving a phone copy.",this::showWindowsFilePreview);
     page.row("storage","Rename or move a Windows file","Select an exact file and destination, then confirm. No overwrite.",this::showWindowsFileMove);
     page.heading("Status and recovery");
@@ -3227,14 +3229,48 @@ public final class MainActivity extends Activity {
         }
       }).setNegativeButton("Close",null).show();
   }
+  private WindowsFileSearchWorkspace windowsFileSearch;
+  private void closeWindowsFileSearch(){
+    WindowsFileSearchWorkspace old=windowsFileSearch;windowsFileSearch=null;
+    if(old!=null)old.close();
+  }
+  private void showWindowsFileSearch(){
+    closeWindowsFileSearch();
+    WindowsWorkBinding binding=captureWindowsWork();
+    if(binding==null)return;
+    String pair=windowsSafetyPair(binding),phone=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
+    WindowsTransientObservation.Scope scope=new WindowsTransientObservation.Scope(this);
+    java.util.function.BooleanSupplier read=()->scope.current()&&windowsSafetyPairCurrent(binding,pair)&&foregroundActivity()==this;
+    if(!read.getAsBoolean()){scope.close();toast("Connect the original authorized Windows worker first");return;}
+    String scopePin;
+    try{scopePin=windowsFileScopePin(binding.token(),phone);}catch(Exception unavailable){scope.close();return;}
+    windowsFileSearch=WindowsFileSearchWorkspace.show(this,io,scopePin,read,scope,(path,body)->{
+      if(!WindowsFileSearchWorkspace.validRequest(path,body)||!WindowsFileSearchWorkspace.PICKER.equals(path)&&!scopePin.equals(body.opt("scope_pin")))
+        throw new SecurityException("Unsupported Windows filename search");
+      return pcVerifiedWindowsFileRequest(binding,phone,path,body,read);
+    },path->showWindowsFilePreview(path,binding,pair),path->confirmSearchedWindowsFile(path,binding,pair));
+  }
+  private void confirmSearchedWindowsFile(String path,WindowsWorkBinding original,String pair){
+    if(foregroundActivity()!=this||!windowsSafetyPairCurrent(original,pair)||!transferReady())return;
+    TransferPickerBinding binding=new TransferPickerBinding(original.url(),original.token(),original.generation());
+    if(!pickerCanSelect(binding))return;
+    new AlertDialog.Builder(this).setTitle("Receive this Windows file?")
+      .setMessage(path+"\n\nReceive in Downloads/Asterion Control. The current original file is checked by the existing transfer protocol.")
+      .setPositiveButton("Transfer",(d,w)->{
+        if(windowsSafetyPairCurrent(original,pair)&&pickerCanSelect(binding))submitWifiTransfer(path,binding,pair);
+        else toast("Original pairing or transfer authority changed. Reopen the selection.");
+      }).setNegativeButton("Cancel",null).show();
+  }
   private WindowsFilePreviewWorkspace windowsFilePreview;
   private void closeWindowsFilePreview(){
     WindowsFilePreviewWorkspace old=windowsFilePreview;windowsFilePreview=null;
     if(old!=null)old.close();
   }
-  private void showWindowsFilePreview(){
+  private void showWindowsFilePreview(){showWindowsFilePreview(null,null,"");}
+  private void showWindowsFilePreview(String chosenSource,WindowsWorkBinding original,String originalPair){
     closeWindowsFilePreview();
-    WindowsWorkBinding binding=captureWindowsWork();
+    if(original!=null&&(foregroundActivity()!=this||!windowsSafetyPairCurrent(original,originalPair)))return;
+    WindowsWorkBinding binding=original==null?captureWindowsWork():original;
     if(binding==null)return;
     String pair=windowsSafetyPair(binding),phone=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
     WindowsTransientObservation.Scope scope=new WindowsTransientObservation.Scope(this);
@@ -3246,7 +3282,7 @@ public final class MainActivity extends Activity {
       if(!WindowsFilePreviewWorkspace.validRequest(path,body)||!WindowsFilePreviewWorkspace.PICKER.equals(path)&&!scopePin.equals(body.opt("scope_pin")))
         throw new SecurityException("Unsupported Windows text operation");
       return pcVerifiedWindowsFileRequest(binding,phone,path,body,read);
-    });
+    },chosenSource);
   }
   private static String windowsFileScopePin(String windows,String phone)throws Exception{
     return NexusLibraryProtocol.hash((NexusLibraryProtocol.hash(windows.getBytes(StandardCharsets.UTF_8))+"\0"+phone).getBytes(StandardCharsets.UTF_8));
@@ -3273,7 +3309,8 @@ public final class MainActivity extends Activity {
    * to a reassigned private IP. Prove the paired worker before every direct
    * request, or use the existing pinned reverse route. Only a read-only
    * identity probe may fall back; a dispatched move is never retried. */
-  private JSONObject pcVerifiedWindowsFileRequest(WindowsWorkBinding binding,String phone,String path,JSONObject body,
+  private record VerifiedWindowsFileRoute(boolean reverse,java.util.function.BooleanSupplier current){}
+  private VerifiedWindowsFileRoute admitVerifiedWindowsFileRoute(WindowsWorkBinding binding,String phone,
       java.util.function.BooleanSupplier permitted)throws Exception{
     if(!permitted.getAsBoolean())throw new SecurityException("Original file operation authorization changed");
     String origin=binding.url().replaceAll("/+$","");
@@ -3283,15 +3320,20 @@ public final class MainActivity extends Activity {
       catch(Exception unavailable){/* only the read-only identity challenge may fall back */}
       if(lan!=null){
         ControlPrivateVpn.DesktopLanRoute verified=lan;
-        return pcBoundWindowsRequest(binding,"POST",path,body,false,
+        return new VerifiedWindowsFileRoute(false,
           ()->permitted.getAsBoolean()&&ControlPrivateVpn.desktopLanCurrent(this,verified,binding.token(),phone));
       }
     }
     WindowsReverseRpc.Session reverse=WindowsReverseRpc.currentSession();
     if(reverse==null||PhoneDirectMcp.authenticatedNetwork(this)==null||!permitted.getAsBoolean())
       throw new SecurityException("Original authenticated Windows route unavailable");
-    return pcBoundWindowsRequest(binding,"POST",path,body,true,
+    return new VerifiedWindowsFileRoute(true,
       ()->permitted.getAsBoolean()&&reverse==WindowsReverseRpc.currentSession()&&PhoneDirectMcp.authenticatedNetwork(this)!=null);
+  }
+  private JSONObject pcVerifiedWindowsFileRequest(WindowsWorkBinding binding,String phone,String path,JSONObject body,
+      java.util.function.BooleanSupplier permitted)throws Exception{
+    VerifiedWindowsFileRoute route=admitVerifiedWindowsFileRoute(binding,phone,permitted);
+    return pcBoundWindowsRequest(binding,"POST",path,body,route.reverse(),route.current());
   }
   private void showWindowsFolderWorkspace(){
     TransferPickerBinding binding=captureTransferPicker();
@@ -3818,8 +3860,13 @@ public final class MainActivity extends Activity {
     return retainBeforeDispatch(id,direction,batch,"","File");
   }
   private boolean retainBeforeDispatch(String id,String direction,boolean batch,String pair,String label){
+    return retainBeforeDispatch(id,direction,batch,pair,label,false);
+  }
+  private static String verifiedSearchTransferKey(String id){return "verified_search_transfer_v1:"+id;}
+  private boolean retainBeforeDispatch(String id,String direction,boolean batch,String pair,String label,boolean verifiedSearch){
     if(!id.matches("[a-f0-9]{32}")||!phoneReceivePinCurrent(id))return false;
     if(batch&&pair.isEmpty())return false;
+    if(verifiedSearch&&(batch||!"pc_to_phone".equals(direction)||!pair.matches("[a-f0-9]{64}")))return false;
     SharedPreferences.Editor edit=prefs.edit().putString("active_transfer_id",id).putString("last_transfer_id",id)
       .putString("last_transfer_direction",direction).putBoolean("transfer_submission_uncertain",true)
       .putString("active_transfer_attempt_v1",java.util.UUID.randomUUID().toString().replace("-",""));
@@ -3827,6 +3874,7 @@ public final class MainActivity extends Activity {
       toast("Original transfer history or pairing changed; nothing submitted");return false;
     }
     if(batch)edit.putString("last_batch_id",id);
+    if(verifiedSearch)edit.putString(verifiedSearchTransferKey(id),pair);
     if(!edit.commit()){toast("Cannot retain transfer identity; nothing submitted");return false;}
     activeTransferId=id;return true;
   }
@@ -4113,6 +4161,14 @@ public final class MainActivity extends Activity {
     // must not be bypassed. The worker independently enforces the paired scope.
     if("POST".equals(method)&&path.startsWith("/api/v1/phone/")&&!transferPolicyAllowsWrites())
       throw new TransferRequestFailure(403,"Current Control policy does not allow this file operation");
+    String searchId=retainedId;
+    if(searchId.isEmpty()&&"POST".equals(method)&&"/api/v1/phone/transfers".equals(path)&&body!=null)
+      searchId=body.optString("request_id","");
+    String verifiedSearchPair=searchId.matches("[a-f0-9]{32}")?
+      prefs.getString(verifiedSearchTransferKey(searchId),""):"";
+    // Only the newly reviewed Search→Receive path opts into this exact
+    // route fence. Its original receipt keeps the requirement on recovery.
+    if(!verifiedSearchPair.isEmpty())return pcVerifiedSearchTransferRequest(path,method,body,binding,searchId,verifiedSearchPair);
     String url=(binding==null?prefs.getString("url",""):binding.url()).replaceAll("/+$","");
     String token=binding==null?prefs.getString("token",""):binding.token();
     if(url.isEmpty()||token.isEmpty())throw new IllegalStateException("Windows not paired");
@@ -4147,6 +4203,60 @@ public final class MainActivity extends Activity {
       if(code<200||code>=300)throw new TransferRequestFailure(code,parsed.optString("detail","transfer request refused"));
       return parsed;
     }finally{conn.disconnect();}
+  }
+  private JSONObject pcVerifiedSearchTransferRequest(String path,String method,JSONObject body,TransferPickerBinding binding,
+      String id,String originalPair)throws Exception{
+    String endpoint="/api/v1/phone/transfers/"+id;
+    boolean submit="POST".equals(method)&&"/api/v1/phone/transfers".equals(path)&&body!=null&&id.equals(body.optString("request_id"));
+    boolean resume="POST".equals(method)&&(endpoint+"/resume").equals(path)&&body!=null;
+    boolean cancel="POST".equals(method)&&(endpoint+"/cancel").equals(path)&&body!=null;
+    boolean status="GET".equals(method)&&endpoint.equals(path)&&body==null;
+    if(!(submit||resume||cancel||status))throw new TransferRequestFailure(403,"Unsupported original search receipt operation");
+    String url=binding==null?prefs.getString("url",""):binding.url();
+    String token=binding==null?prefs.getString("token",""):binding.token();
+    String phone=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
+    String attempt=prefs.getString("active_transfer_attempt_v1","");
+    WindowsWorkBinding original=new WindowsWorkBinding(url,token,binding==null?hostPairingGeneration:binding.generation());
+    java.util.function.BooleanSupplier permitted=()->!destroyed&&originalPair.equals(prefs.getString(verifiedSearchTransferKey(id),""))&&
+      originalPair.equals(prefs.getString("phone_receive_pair_v1:"+id,""))&&originalPair.equals(phoneReceivePair(null))&&
+      original.generation()==hostPairingGeneration&&url.equals(prefs.getString("url",""))&&token.equals(prefs.getString("token",""))&&
+      phone.equals(getSharedPreferences("agent",MODE_PRIVATE).getString("token",""))&&
+      (binding==null||transferRequestBindingCurrent(binding,method))&&
+      (status?retainedReadEnabled():transferPolicyAllowsWrites())&&
+      (!(submit||resume)||forwardAttemptCurrent(id,attempt))&&
+      (!cancel||id.equals(prefs.getString("transfer_cancel_claim_v1",""))&&id.equals(prefs.getString("active_transfer_id","")));
+    VerifiedWindowsFileRoute route;
+    try{route=admitVerifiedWindowsFileRoute(original,phone,permitted);}
+    catch(Exception unavailable){throw new TransferRequestFailure(403,"Original verified Windows route unavailable before dispatch");}
+    if(!route.current().getAsBoolean())throw new TransferRequestFailure(403,"Original verified Windows route changed before dispatch");
+    int code;JSONObject parsed;
+    if(route.reverse()){
+      if(!WindowsReverseRpc.supportsWindowsOperation(method,path)||!route.current().getAsBoolean())
+        throw new TransferRequestFailure(403,"Original reverse transfer route unavailable before dispatch");
+      JSONObject receipt=WindowsReverseRpc.requestWindows(this,method,path,token,body);
+      code=receipt.getInt("status");parsed=receipt.getJSONObject("body");
+    }else{
+      HttpURLConnection connection=ControlPrivateVpn.openPairedPc(this,new URL(url.replaceAll("/+$","")+path));
+      try{
+        connection.setConnectTimeout(4000);connection.setReadTimeout(9000);connection.setInstanceFollowRedirects(false);
+        connection.setRequestMethod(method);connection.setRequestProperty("Authorization","Bearer "+token);
+        if(body!=null){
+          byte[] payload=body.toString().getBytes(StandardCharsets.UTF_8);
+          connection.setDoOutput(true);connection.setRequestProperty("Content-Type","application/json");
+          connection.setFixedLengthStreamingMode(payload.length);
+          if(!route.current().getAsBoolean())throw new TransferRequestFailure(403,"Original verified LAN changed before dispatch");
+          try(OutputStream out=connection.getOutputStream()){
+            if(!route.current().getAsBoolean())throw new java.io.IOException("Original verified LAN changed after opening request");
+            out.write(payload);
+          }
+        }else if(!route.current().getAsBoolean())throw new TransferRequestFailure(403,"Original verified LAN changed before read");
+        code=connection.getResponseCode();
+        parsed=TransferReceiptCodec.read(code<400?connection.getInputStream():connection.getErrorStream());
+      }finally{connection.disconnect();}
+    }
+    if(!route.current().getAsBoolean())throw new java.io.IOException("Original verified transfer route changed after dispatch; check retained receipt");
+    if(code<200||code>=300)throw new TransferRequestFailure(code,parsed.optString("detail","transfer request refused"));
+    return parsed;
   }
   private static final class TransferRequestFailure extends Exception{
     final int status;
@@ -4216,14 +4326,17 @@ public final class MainActivity extends Activity {
     }
     activeTransferId=id;transferStatus("Checking the original transfer receipt…");beginTransferPolling(id,true);
   }
-  private void submitWifiTransfer(String pcPath,TransferPickerBinding binding){
+  private void submitWifiTransfer(String pcPath,TransferPickerBinding binding){submitWifiTransfer(pcPath,binding,"");}
+  private void submitWifiTransfer(String pcPath,TransferPickerBinding binding,String originalSearchPair){
+    boolean verifiedSearch=!originalSearchPair.isEmpty();
     if(!pickerCanSelect(binding)||!transferReady())return;
     String id=java.util.UUID.randomUUID().toString().replace("-","");
     String phone=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
     String pair=phone.length()<32?"":WindowsFolderWorkspace.pairingTag(binding.url(),binding.token()+"\0"+phone),scopePin;
     try{scopePin=TransferReceiptHistory.forwardScopePin(id,phone,binding.token());}
     catch(Exception invalid){toast("Original transfer pairing unavailable");return;}
-    if(pair.isEmpty()||!pair.equals(phoneReceivePair(null))||!retainBeforeDispatch(id,"pc_to_phone",false,pair,TransferReceiptHistory.fileLabel(pcPath)))return;
+    if(pair.isEmpty()||verifiedSearch&&!pair.equals(originalSearchPair)||!pair.equals(phoneReceivePair(null))||
+      !retainBeforeDispatch(id,"pc_to_phone",false,pair,TransferReceiptHistory.fileLabel(pcPath),verifiedSearch))return;
     String attempt=prefs.getString("active_transfer_attempt_v1","");
     transferSubmitting=true;
     transferStatus("Preparing authenticated transfer · "+id);
@@ -5051,6 +5164,27 @@ public final class MainActivity extends Activity {
     if(!validSemanticUiRequest(method,path,body))throw new SecurityException("Unsupported Windows semantic operation");
     boolean action="/api/v1/phone/windows-ui/action".equals(path);
     return pcBoundWindowsRequest(binding,method,path,body,()->action?windowsSemanticAct(binding):windowsSemanticRead(binding));
+  }
+  private WindowsSystemInventoryWorkspace windowsSystemInventory;
+  private void closeWindowsSystemInventory(){
+    WindowsSystemInventoryWorkspace old=windowsSystemInventory;windowsSystemInventory=null;
+    if(old!=null)old.close();
+  }
+  private void showWindowsSystemInventory(){
+    closeWindowsSystemInventory();
+    WindowsWorkBinding binding=captureWindowsWork();
+    if(binding==null)return;
+    String pair=windowsSafetyPair(binding),phone=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
+    WindowsTransientObservation.Scope scope=new WindowsTransientObservation.Scope(this);
+    java.util.function.BooleanSupplier read=()->scope.current()&&windowsSafetyPairCurrent(binding,pair)&&foregroundActivity()==this;
+    if(!read.getAsBoolean()){scope.close();toast("Connect the original authorized Windows worker first");return;}
+    String scopePin;
+    try{scopePin=windowsFileScopePin(binding.token(),phone);}catch(Exception unavailable){scope.close();return;}
+    windowsSystemInventory=WindowsSystemInventoryWorkspace.show(this,io,scopePin,read,scope,(path,body)->{
+      if(!WindowsSystemInventoryWorkspace.validRequest(path,body)||!scopePin.equals(body.opt("scope_pin")))
+        throw new SecurityException("Unsupported Windows system observation");
+      return pcVerifiedWindowsFileRequest(binding,phone,path,body,read);
+    });
   }
   private void showWindowsManagedJobs(){
     WindowsWorkBinding binding=captureWindowsWork();
@@ -6732,6 +6866,8 @@ public final class MainActivity extends Activity {
   @Override protected void onPause(){
     originalRounderDocument.pause();
     closeWindowsFilePreview();
+    closeWindowsFileSearch();
+    closeWindowsSystemInventory();
     if(permissionHub!=null)permissionHub.dialog.dismiss();
     remoteHostResumed=false;updateEmbeddedScreenVisibility();
     if(visibleActivity.get()==this)visibleActivity = new java.lang.ref.WeakReference<>(null);
@@ -6739,6 +6875,8 @@ public final class MainActivity extends Activity {
   }
   @Override protected void onDestroy(){destroyed=true;originalRounderDocument.close();
     closeWindowsFilePreview();
+    closeWindowsFileSearch();
+    closeWindowsSystemInventory();
     if(incidentDestination!=null){incidentDestination.snapshot().wipe();incidentDestination=null;}
     if(fileTransferWorkspace!=null)fileTransferWorkspace.dialog.dismiss();
     if(prefs!=null)prefs.unregisterOnSharedPreferenceChangeListener(hostPairingChanged);

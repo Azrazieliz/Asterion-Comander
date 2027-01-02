@@ -3,6 +3,33 @@
 Source traced at `b5dfebcddd21176813ca533f53afb378da306c73`. This is a
 readiness and refusal result, not evidence of speech recognition.
 
+## Production release registry connection (source implementation)
+
+The on-demand package-internal voice host provisioner now has a route to the
+actual native registry, but remains inactive in an unprovisioned build. A
+separately approved release must configure all five independent build pins:
+`ASTERION_CONTROL_VOICE_MANIFEST_SHA256`,
+`ASTERION_CONTROL_VOICE_EVALUATOR_KEY`,
+`ASTERION_CONTROL_VOICE_REVOCATION_KEY`,
+`ASTERION_CONTROL_VOICE_POLICY_SHA256`, and
+`ASTERION_CONTROL_VOICE_POLICY_SCOPE`. No default keys exist and ordinary
+voice requests cannot supply authority. Package assets must contain the pinned
+`voice-host/manifest.json` (`asterion.control.release-voice-host/1`), its
+signed revocation snapshot, each separately signed acceptance and
+`voice-host/model-<artifactSha256>.bin` for the exact accepted v2 inference
+bytes, plus the explicitly approved language-selection set. Native admission
+verifies the actual build, policy, evidence, artifact and signed records
+before selection. App-private non-backup state retains only the signed
+revocation snapshot and observed clock high-water, not audio or conversation.
+
+This is source integration, not activation or speech competence. No such
+qualified release package, independent trust provisioning, authorized
+paired human corpus or phone execution was established by this change.
+The original design and historical readiness findings below still describe
+the unprovisioned build; the missing production caller in item 2 is addressed
+by the new connection, while its required approvals and real artifacts
+remain absent.
+
 ## What blocks the first microphone turn
 
 1. Chat's **Native speech** panel asks the package-internal voice host for

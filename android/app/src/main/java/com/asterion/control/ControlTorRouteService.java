@@ -41,11 +41,18 @@ public final class ControlTorRouteService extends VpnService {
     static final String COMPONENT=COMPANION+".EgressService";
     static final String ACTION_ENABLE="com.asterion.control.TOR_ROUTE_ENABLE",ACTION_DISABLE="com.asterion.control.TOR_ROUTE_DISABLE",ACTION_ROTATE="com.asterion.control.TOR_ROUTE_ROTATE";
     private static volatile State current=new State("off","Protection off",false,false,"","",false);
-    record State(String phase,String detail,boolean tunnel,boolean ipReplaced,String country,String ip,boolean foreign){}
+    record State(String phase,String detail,boolean tunnel,boolean ipReplaced,String country,String ip,boolean foreign,String independentIp){
+        State(String phase,String detail,boolean tunnel,boolean ipReplaced,String country,String ip,boolean foreign){
+            this(phase,detail,tunnel,ipReplaced,country,ip,foreign,"");
+        }
+    }
     static State status(){return current;}
     record VerifiedRoute(long handle,String generation,boolean lockdown){}
     private static volatile ControlTorRouteService routeOwner;
     private volatile long verifiedHandle,lastRelayObservation=-1;
+    private volatile ControlTorRouteIdentity.Observation verifiedUnderlay,invalidatedUnderlay;
+    private record DirectBaseline(String ip,String country,ControlTorRouteIdentity.Physical physical){}
+    private volatile DirectBaseline directBaseline;
     private long nextAttachAt,lastProofAttempt;
     private static final String INTENT_PREF="owner_account_free_route";
     private boolean starting;
@@ -72,12 +79,54 @@ public final class ControlTorRouteService extends VpnService {
         if(owner.lastRelayObservation<0||age<0||age>15000)return null;
         try{
             if(VpnService.prepare(owner)!=null||!available(owner))return null;
-            return new VerifiedRoute(owner.verifiedHandle,owner.routeGeneration,
-                owner.isAlwaysOn()&&owner.isLockdownEnabled());
+            long handle=owner.verifiedHandle;String generation=owner.routeGeneration;
+            ControlTorRouteIdentity.Observation proof=owner.verifiedUnderlay;
+            if(proof==null||owner.invalidatedUnderlay==proof)return null;
+            ControlTorRouteIdentity.Observation observed=ControlTorRouteIdentity.observe(owner);
+            if(!proof.stable(observed)){
+                // A failed live admission check cannot revive an earlier
+                // proof if the same physical route reappears before pollLive.
+                owner.markInvalidated(proof,observed);
+                return null;
+            }
+            if(routeOwner!=owner||owner.closing||owner.verifiedUnderlay!=proof||owner.invalidatedUnderlay==proof||
+                owner.verifiedHandle!=handle||handle==0||!generation.equals(owner.routeGeneration)||!"ip_verified".equals(current.phase()))return null;
+            return new VerifiedRoute(handle,generation,owner.isAlwaysOn()&&owner.isLockdownEnabled());
         }catch(RuntimeException invalid){return null;}
+    }
+    private synchronized void markInvalidated(ControlTorRouteIdentity.Observation proof,ControlTorRouteIdentity.Observation observed){
+        if(verifiedUnderlay!=proof)return;
+        comparableBaseline(observed);invalidatedUnderlay=proof;
+    }
+    private synchronized void clearVerifiedUnderlay(){
+        verifiedHandle=0;verifiedUnderlay=null;invalidatedUnderlay=null;
+    }
+    private synchronized void setVerifiedUnderlay(ControlTorRouteIdentity.Observation proof,long handle){
+        invalidatedUnderlay=null;verifiedUnderlay=proof;verifiedHandle=handle;
+    }
+    private synchronized DirectBaseline comparableBaseline(ControlTorRouteIdentity.Observation currentNetwork){
+        DirectBaseline before=directBaseline;
+        if(before!=null&&(currentNetwork==null||!currentNetwork.matchesBaseline(before.physical()))){
+            // A prior direct address never becomes valid again merely
+            // because a physical route later returns to its old name.
+            directBaseline=null;return null;
+        }
+        return before;
+    }
+    private void observeHeldUnderlay(){
+        ControlTorRouteIdentity.Observation actual=ControlTorRouteIdentity.observe(this);
+        comparableBaseline(actual);
+        ControlTorRouteIdentity.Observation proof=verifiedUnderlay;
+        if(proof!=null&&(invalidatedUnderlay==proof||!proof.stable(actual))){
+            routeGeneration=java.util.UUID.randomUUID().toString();
+            rotating=false;
+            state("checking","Observed Android network changed; traffic remains held while the protected exit is reverified.",tun!=null,false,"","",false);
+            if(routeRunning)scheduleProof(null,1000);
+        }
     }
     private void pollLive(){
         if(closing||tun==null)return;
+        observeHeldUnderlay();
         long now=android.os.SystemClock.elapsedRealtime();
         if(routeRunning&&lastRelayObservation>=0&&now-lastRelayObservation>15000){
             loseRouteObservation("Signed network component heartbeat expired; traffic remains held.");
@@ -111,7 +160,6 @@ public final class ControlTorRouteService extends VpnService {
     private boolean bound,rotating;
     private int automaticExitAttempts;
     private static final int MAX_AUTOMATIC_EXIT_ATTEMPTS=3;
-    private String directIp="",directCountry="";
     private long deadline;
     private static final String CHANNEL="asterion_ip_protection";
     private final Messenger inbound=new Messenger(new Handler(Looper.getMainLooper(),this::receive));
@@ -163,8 +211,11 @@ public final class ControlTorRouteService extends VpnService {
 
     @Override public void onCreate(){super.onCreate();routeOwner=this;getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL,"IP and location protection",NotificationManager.IMPORTANCE_LOW));}
     private void state(String phase,String detail,boolean tunnel,boolean replaced,String country,String ip,boolean foreign){
-        if(!"ip_verified".equals(phase))verifiedHandle=0;
-        current=new State(phase,detail,tunnel,replaced,country,ip,foreign);
+        state(phase,detail,tunnel,replaced,country,ip,foreign,"");
+    }
+    private void state(String phase,String detail,boolean tunnel,boolean replaced,String country,String ip,boolean foreign,String independentIp){
+        if(!"ip_verified".equals(phase))clearVerifiedUnderlay();
+        current=new State(phase,detail,tunnel,replaced,country,ip,foreign,independentIp);
         ControlNexusRoutePublisher.changed();
         Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("IP and location protection").setContentText(detail).setOngoing(tunnel||!phase.equals("off"));
         Intent show=new Intent(this,MainActivity.class).putExtra("open_public_ip_settings",true);b.setContentIntent(PendingIntent.getActivity(this,7812,show,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT));
@@ -198,8 +249,17 @@ public final class ControlTorRouteService extends VpnService {
         // activation with no system lockdown. Reconnection or reboot never
         // transmits a request through a newly exposed ordinary connection.
         if(initial)io.execute(()->{
-            try{String[] baseline=trace(Proxy.NO_PROXY);directIp=baseline[0];directCountry=baseline[1];if(directIp.isBlank())throw new IllegalStateException("public baseline missing");}
-            catch(Exception unavailable){directIp="";directCountry="";android.util.Log.w("ControlTorRoute","Direct baseline unavailable",unavailable);}
+            try{
+                ControlTorRouteIdentity.Observation before=ControlTorRouteIdentity.observe(this);
+                if(before==null||before.vpn()||before.physical()==null||closing||!ownerEnabled())throw new IllegalStateException("Direct baseline network unavailable");
+                // This is the existing one explicit initial observation,
+                // now bound to its exact non-VPN Android Network.
+                String[] baseline=VpnEvidencePolicy.traceAddressObservation(body("https://www.cloudflare.com/cdn-cgi/trace",Proxy.NO_PROXY,before.active()));
+                ControlTorRouteIdentity.Observation after=ControlTorRouteIdentity.observe(this);
+                if(baseline[0].isBlank()||!before.stable(after)||closing||!ownerEnabled())throw new IllegalStateException("Direct baseline network changed");
+                directBaseline=new DirectBaseline(baseline[0],baseline[1],before.physical());
+            }
+            catch(Exception unavailable){directBaseline=null;android.util.Log.w("ControlTorRoute","Direct baseline unavailable",unavailable);}
             ui.post(this::connectRelay);
         });else restoreHeldRoute();
         return START_STICKY;
@@ -303,7 +363,8 @@ public final class ControlTorRouteService extends VpnService {
         try{
             Proxy proxy=new Proxy(Proxy.Type.HTTP,new InetSocketAddress("127.0.0.1",http));JSONObject proof=torCheck(proxy);
             String exit=VpnEvidencePolicy.publicAddress(proof.optString("IP",""));
-            if(!TorProofPolicy.isTor(proof.optBoolean("IsTor",false),exit)||directIp.equals(exit))throw new IllegalStateException("Tor exit not established");
+            DirectBaseline direct=comparableBaseline(ControlTorRouteIdentity.observe(this));
+            if(!TorProofPolicy.isTor(proof.optBoolean("IsTor",false),exit)||direct!=null&&direct.ip().equals(exit))throw new IllegalStateException("Tor exit not established");
             ui.post(()->{
                 if(!ControlTorRecoveryPolicy.bootstrapCurrent(closing,ownerEnabled(),relay==source,attempt,bootstrapAttempt,tun!=null))return;
                 establishing=false;
@@ -357,13 +418,18 @@ public final class ControlTorRouteService extends VpnService {
             try{
                 if(!routeRunning)throw new IllegalStateException("native transport stopped");
                 Network routed=awaitVpnNetwork();
+                ControlTorRouteIdentity.Observation physical=ControlTorRouteIdentity.observe(this);
+                if(physical==null||!physical.protectedOn(routed))throw new IllegalStateException("Protected Android network observation unavailable");
+                DirectBaseline baseline=comparableBaseline(physical);
+                String directIp=baseline==null?"":baseline.ip(),directCountry=baseline==null?"":baseline.country();
                 JSONObject proof=new JSONObject(body(TorProofPolicy.CHECK_URL,Proxy.NO_PROXY,routed));
                 String ip=VpnEvidencePolicy.publicAddress(proof.optString("IP",""));
                 if(!TorProofPolicy.isTor(proof.optBoolean("IsTor",false),ip)||ip.equals(directIp))
                     throw new IllegalStateException("official Tor exit not established");
                 IndependentExit measured=independentExit(this,routed,directIp.isBlank()?ip:directIp);
                 String[] independent=new String[]{measured.ip(),measured.country()};
-                if(!currentVerifiedNetwork(routed,generation))throw new IllegalStateException("protected network changed during verification");
+                ControlTorRouteIdentity.Observation after=ControlTorRouteIdentity.observe(this);
+                if(!currentVerifiedNetwork(routed,generation)||!physical.stable(after)||baseline!=null&&baseline!=comparableBaseline(after))throw new IllegalStateException("protected network changed during verification");
                 boolean comparable=VpnEvidencePolicy.samePublicFamily(directIp,independent[0]);
                 android.util.Log.i("ControlTorRoute","VPN-bound proof: tor="+proof.optBoolean("IsTor",false)+"; torExit differs="+!directIp.equals(ip)+
                     "; independent source="+measured.provider()+"; independent address observed="+!independent[0].isBlank()+
@@ -379,22 +445,24 @@ public final class ControlTorRouteService extends VpnService {
                 boolean foreign=!directCountry.isBlank()&&!independent[1].isBlank()&&!directCountry.equals(independent[1]);
                 ui.post(()->{
                     if(closing||!generation.equals(routeGeneration))return;
-                    if(!currentVerifiedNetwork(routed,generation)){fail("Protected network changed during verification; the protected verification will retry.");return;}
+                    ControlTorRouteIdentity.Observation currentNetwork=ControlTorRouteIdentity.observe(this);
+                    if(!currentVerifiedNetwork(routed,generation)||!physical.stable(currentNetwork)||
+                        baseline!=null&&baseline!=comparableBaseline(currentNetwork)){fail("Protected network changed during verification; the protected verification will retry.");return;}
                     rotating=false;
                     // Do not request a particular country or encode the
                     // user's location. Compare independently observed exit
                     // geography with the actual direct baseline.
                     if(!foreign&&!directCountry.isBlank()&&!independent[1].isBlank()&&automaticExitAttempts<MAX_AUTOMATIC_EXIT_ATTEMPTS&&relay!=null){
                         automaticExitAttempts++;
-                        state("geographic_check","Public IP replaced. Seeking a different observed exit country ("+automaticExitAttempts+"/"+MAX_AUTOMATIC_EXIT_ATTEMPTS+").",true,true,independent[1],ip,false);
+                        state("geographic_check","Public IP replaced. Seeking a different observed exit country ("+automaticExitAttempts+"/"+MAX_AUTOMATIC_EXIT_ATTEMPTS+").",true,true,independent[1],ip,false,independent[0]);
                         send(2);scheduleProof(ip,14000);return;
                     }
-                    String note=restored?"Protected Tor exit independently verified; no direct baseline measured during recovery.":
-                        foreign?"Public IP and foreign exit verified; full leakage qualification pending.":
+                    String note=restored?"Protected Tor exit independently verified; no current comparable direct-network baseline.":
+                        foreign?"Public IP replacement observed; independent exit country differs from the direct baseline. Full leakage qualification pending.":
                         independent[1].isBlank()?"Public IP replaced; exit country unavailable. Full leakage qualification pending.":
                         previous!=null&&previous.equals(ip)?"Public IP replaced; Tor has not verified a changed exit or different country.":"Public IP replaced; a different country is not yet verified.";
-                    verifiedHandle=routed.getNetworkHandle();
-                    state("ip_verified",note,true,replaced,independent[1],ip,foreign);
+                    setVerifiedUnderlay(physical,routed.getNetworkHandle());
+                    state("ip_verified",note,true,replaced,independent[1],ip,foreign,independent[0]);
                 });
             }catch(Exception|LinkageError unavailable){android.util.Log.w("ControlTorRoute","Public exit verification unavailable",unavailable);ui.post(()->{if(!closing&&generation.equals(routeGeneration))fail("Public exit not verified. The route remains enabled without direct fallback; the protected verification will retry.");});}
             finally{verifying=false;}
@@ -454,10 +522,9 @@ public final class ControlTorRouteService extends VpnService {
         try{if(c.getResponseCode()!=200)throw new IllegalStateException("verification response unavailable");try(InputStream in=c.getInputStream()){ByteArrayOutputStream raw=new ByteArrayOutputStream();byte[] buffer=new byte[2048];for(int count;(count=in.read(buffer))!=-1;){if(raw.size()+count>8192)throw new IllegalStateException("verification response too large");raw.write(buffer,0,count);}return new String(raw.toByteArray(),StandardCharsets.UTF_8);}}finally{c.disconnect();}
     }
     private static JSONObject torCheck(Proxy proxy)throws Exception{return new JSONObject(body(TorProofPolicy.CHECK_URL,proxy));}
-    private static String[] trace(Proxy proxy)throws Exception{return VpnEvidencePolicy.traceAddressObservation(body("https://www.cloudflare.com/cdn-cgi/trace",proxy));}
     private void closeRoute(){closeRoute("Protection off");}
     private void closeRoute(String detail){if(closing)return;closing=true;ui.removeCallbacksAndMessages(null);
-        routeRunning=false;verifiedHandle=0;lastRelayObservation=-1;
+        routeRunning=false;clearVerifiedUnderlay();directBaseline=null;lastRelayObservation=-1;
         current=new State("off",detail,false,false,"","",false);ControlNexusRoutePublisher.changed();
         if(tun!=null){try{tun.close();}catch(Exception ignored){}tun=null;}
         if(relay!=null){try{relay.send(Message.obtain(null,3));}catch(Exception ignored){}}

@@ -19,9 +19,11 @@ from .windows_file_picker import PickerRequest, browse as browse_windows_picker
 from . import windows_managed_jobs as managed_jobs
 from . import windows_semantic_ui as semantic_ui
 from . import windows_desktop_windows as desktop_windows
+from . import windows_system_inventory as system_inventory
 from . import windows_installed_apps as installed_apps
 from . import windows_file_move as file_move
 from . import windows_file_preview as file_preview
+from . import windows_file_search as file_search
 from . import windows_security_scan as durable_scan
 from . import folder_operations as folders
 from . import vpn_regional_broker as regional_vpn
@@ -397,6 +399,16 @@ def act_windows_semantics(data:semantic_ui.Action,authorization:str|None=Header(
     finally:_DESKTOP_INPUT_LOCK.release()
 
 
+@router.post('/phone/windows-system/snapshot')
+def observe_windows_system(data:system_inventory.Selection,authorization:str|None=Header(default=None)):
+    return system_inventory.start(data,authorization,lambda:require_token(authorization))
+
+
+@router.post('/phone/windows-system/page')
+def page_windows_system(data:system_inventory.Page,authorization:str|None=Header(default=None)):
+    return system_inventory.page(data,authorization,lambda:require_token(authorization))
+
+
 @router.post('/phone/windows-tasks/observe')
 def observe_windows_tasks(data:desktop_windows.WindowPage,authorization:str|None=Header(default=None)):
     require_token(authorization)
@@ -462,6 +474,23 @@ def managed_windows_job_stop(job_id:str,data:managed_jobs.JobStop):
     from .app import _command_call
     if not re.fullmatch(r"[a-f0-9]{32}",job_id):raise HTTPException(404,"Unknown Windows job")
     return _command_call(lambda store:managed_jobs.stop(store,job_id,data))
+
+
+@router.post('/phone/windows-files/search')
+def search_windows_files(data:file_search.SearchRequest,authorization:str|None=Header(default=None)):
+    from .app import safe_path,relative
+    return file_search.start(data,authorization,safe_path,relative,lambda:require_token(authorization))
+
+
+@router.post('/phone/windows-files/search-page')
+def search_windows_files_page(data:file_search.SearchPage,authorization:str|None=Header(default=None)):
+    from .app import safe_path,relative
+    return file_search.page(data,authorization,safe_path,relative,lambda:require_token(authorization))
+
+
+@router.post('/phone/windows-files/search-close')
+def close_windows_file_search(data:file_search.SearchClose,authorization:str|None=Header(default=None)):
+    return file_search.close(data,authorization,lambda:require_token(authorization))
 
 
 @router.post('/phone/windows-files/text-preview')

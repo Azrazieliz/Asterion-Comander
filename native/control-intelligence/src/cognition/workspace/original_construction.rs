@@ -308,6 +308,37 @@ fn bind_learned_original_input(formals:&Value,projection:&Value,input:&Value,wor
  for(i,&j)in chosen.iter().enumerate(){match matching(&edges,Some((i,j)),work){Some(None)=>{},Some(Some(_))=>return Ok((None,json!({"actualCompetingTypedInputBindingsRemain":true,"actualOriginalInputRoleBindingEstablished":false}))),None=>return Ok((None,json!({"actualOriginalTypedRoleSearchDeferred":true})))}}
  let mut bound=serde_json::Map::new();let mut bindings=vec![];for(i,&j)in chosen.iter().enumerate(){bound.insert(names[i].clone(),values[&keys[j]].clone());bindings.push(json!({"actualOriginalOwnerInputRole":keys[j],"actualSourceFormalRole":names[i],"actualExactRoleSpellingMatched":keys[j]==names[i]}));}Ok((Some(Value::Object(bound)),json!({"actualUniqueTypedOriginalInputBinding":true,"actualRoleBindings":bindings,"actualMeaningOrOutcomeEstablishedByBinding":false})))
 }
+/// Reconstruct the exact generated artifact inventory, not a guessed
+/// repository from source snippets. Every file's digest and the portfolio
+/// artifact digest must match before any closed computation is admitted.
+fn learned_artifact_identity(candidate:&Value)->Result<BTreeMap<String,String>,String>{
+ let files=candidate["generatedFiles"].as_array().filter(|v|!v.is_empty()).ok_or("E_INTEGRITY: native learned source artifact inventory")?;
+ let mut pins=BTreeMap::new();for file in files{
+  let path=file["path"].as_str().ok_or("E_INTEGRITY: native learned source file path")?;
+  let source=file["source"].as_str().ok_or("E_INTEGRITY: native learned source file bytes")?;
+  let pin=asterion_store::persistence::hash(source.as_bytes());
+  if file["sha256"]!=pin||pins.insert(path.to_owned(),pin).is_some(){return Err("E_INTEGRITY: native learned source artifact inventory changed".into());}
+ }
+ if candidate["actualSourceArtifactDigest"]!=digest("control.conversation.isolated-project-source-preview",&json!(pins))?{return Err("E_INTEGRITY: native learned source artifact identity changed".into());}
+ Ok(pins)
+}
+/// A linked result is evidence only for the precise original source units
+/// and reached closure. Unknown/missing path declarations are not invented
+/// and no compiler, external process or source publication is authorized.
+pub(super) fn linked_learned_observation_matches(candidate:&Value,observation:&Value)->bool{
+ let Some(link)=observation.get("actualNativeLinkedArtifactEvidence")else{return true;};
+ let Ok(pins)=learned_artifact_identity(candidate)else{return false;};
+ let Some(units)=link["sourceUnits"].as_array()else{return false;};let Some(closure)=link["sourceClosure"].as_array()else{return false;};
+ if link["actualSourceArtifactDigest"]!=candidate["actualSourceArtifactDigest"]||link["ambientModuleCodeExecuted"]!=false||link["publicationAuthorized"]!=false||link["externalEffectsAuthorized"]!=false||!link["snapshotDigest"].is_string()||!link["closureDigest"].is_string()||units.len()!=pins.len()||closure.is_empty(){return false;}
+ let matching=|row:&Value|row["path"].as_str().and_then(|path|pins.get(path)).is_some_and(|pin|row["sourceSha256"]==*pin);
+ let unit_paths=units.iter().filter_map(|row|row["path"].as_str()).collect::<BTreeSet<_>>();
+ let closure_paths=closure.iter().filter_map(|row|row["path"].as_str()).collect::<BTreeSet<_>>();
+ if unit_paths.len()!=pins.len()||closure_paths.len()!=closure.len()||!units.iter().all(matching)||!closure.iter().all(matching){return false;}
+ // Only real named model-originated files may establish inter-file meaning;
+ // synthesized transport names are not evidence of module ownership.
+ let Some(files)=candidate["generatedFiles"].as_array()else{return false;};
+ closure.iter().all(|row|files.iter().any(|file|file["path"]==row["path"]&&file["actualModelDeclaredArtifactPath"]==true))&&closure.iter().any(|row|row["path"]==observation["actualOriginalSourcePath"]&&row["sourceSha256"]==observation["actualOriginalSourceSha256"])
+}
 /// Compile an arbitrary model-originated source artifact through the same
 /// closed native source compiler and resumable program engine as ordinary
 /// computation. Entry alternatives are discovered from syntax, not from an
@@ -342,6 +373,8 @@ fn observe_learned_closed_programs(s:&mut Interaction,candidate:&mut Value,grant
   candidate["actualNativeLearnedClosedProgramObservationComplete"]=json!(false);return Ok(Some($blocker));
  }};}
  let files=candidate["generatedFiles"].as_array().ok_or("E_INTEGRITY: native learned source artifact inventory")?;
+ let artifact_pins=learned_artifact_identity(candidate)?;
+ let artifact_extent=files.iter().fold(0u64,|size,f|size.saturating_add(f["source"].as_str().map_or(0,|v|v.len()as u64)));
  loop{
   if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: native learned closed source candidate compilation".into());}
   let at=cursor["file"].as_u64().ok_or("E_INTEGRITY: native learned source file cursor")? as usize;if at>files.len(){return Err("E_INTEGRITY: native learned source file cursor extent".into());}if at==files.len(){break;}
@@ -365,16 +398,33 @@ fn observe_learned_closed_programs(s:&mut Interaction,candidate:&mut Value,grant
   let entry=entries[index].as_str().ok_or("E_INTEGRITY: native learned source declaration")?.to_owned();
   let advance_entry=|v:&mut Value|{v["entry"]=json!(index+1);v["pending"]=Value::Null;v["vm"]=Value::Null;v["bindingMinimumWork"]=json!(0);};
   if cursor["pending"].is_null(){
-   let charge=(source.len()as u64).saturating_mul(4).saturating_add(1);if charge>total.saturating_sub(spent){suspend!(json!({"kind":"renewable-work-grant","minimumWork":charge,"actualOriginalLearnedSourceDeclarationPending":true}));}spent+=charge;
    let operation=cursor["operation"].as_str().filter(|op|matches!(*op,"cognition.engineering.python.import"|"cognition.engineering.rust.import")).ok_or("E_INTEGRITY: native learned source importer")?;
-   let imported=match crate::cognition::engineering::execute_cancelable(&json!({"operation":operation,"source":source,"sourcePath":path,"entry":entry,"grant":{"memoryBytes":memory/4}}),cancel){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{suspend!(json!({"kind":"resource","detail":e,"actualOriginalLearnedSourceDeclarationPending":true}));},Err(e)=>{observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalCallableName":entry,"actualNativeRepresentationUnresolved":e,"actualExternalLanguageCompilerStillRequired":true,"actualOriginalSourceDefectNotEstablishedByInternalImport":true,"actualExecutionEstablished":false}));advance_entry(&mut cursor);continue;}};
-   if imported["state"]!="imported"{observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalCallableName":entry,"actualNativeRepresentationUnresolved":imported["state"],"actualExternalLanguageCompilerStillRequired":true,"actualOriginalSourceDefectNotEstablishedByInternalImport":true,"actualExecutionEstablished":false}));advance_entry(&mut cursor);continue;}
-   if imported["binding"]["sourceSha256"]!=pin||imported["binding"]["entry"]!=entry||!imported["program"].is_object(){return Err("E_INTEGRITY: native learned source import identity".into());}
-   let mut observation=json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalCallableName":entry,"actualSourceDerivedExecutableProgram":imported["program"],"actualNativeSourceBinding":imported["binding"],"actualClosedProgramImportEstablished":true,"actualExecutionEstablished":false,"actualOriginalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+   // A named entry in a multi-file artifact must see its original peer
+   // sources. Previously every function imported in isolation, losing
+   // valid imported calls, globals and shared declarations before the
+   // ordinary executive could observe or revise the generated artifact.
+   let linked=file["actualModelDeclaredArtifactPath"]==true&&files.iter().any(|peer|peer["path"]!=path&&peer["actualModelDeclaredArtifactPath"]==true&&peer["path"].as_str().is_some_and(|p|if operation=="cognition.engineering.python.import"{p.ends_with(".py")||p.ends_with(".pyw")}else{p.ends_with(".rs")}));
+   let charge=(if linked{artifact_extent}else{source.len()as u64}).saturating_mul(4).saturating_add(1);if charge>total.saturating_sub(spent){suspend!(json!({"kind":"renewable-work-grant","minimumWork":charge,"actualOriginalLearnedSourceDeclarationPending":true}));}spent+=charge;
+   let request=if linked{
+    let language=if operation=="cognition.engineering.python.import"{"python"}else{"rust"};
+    let source_units=files.iter().map(|f|json!({"path":f["path"],"source":f["source"],"sha256":f["sha256"]})).collect::<Vec<_>>();
+    json!({"operation":"cognition.engineering.repository.import","snapshot":{"repositoryId":format!("native-learned-artifact:{}",s.source),"revision":candidate["actualSourceArtifactDigest"],"files":source_units},"entry":{"language":language,"path":path,"symbol":entry},"grant":{"memoryBytes":memory/4}})
+   }else{json!({"operation":operation,"source":source,"sourcePath":path,"entry":entry,"grant":{"memoryBytes":memory/4}})};
+   let imported=match crate::cognition::engineering::execute_cancelable(&request,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{suspend!(json!({"kind":"resource","detail":e,"actualOriginalLearnedSourceDeclarationPending":true}));},Err(e)=>{observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalCallableName":entry,"actualNativeRepresentationUnresolved":e,"actualNativeLinkedArtifactAttempt":linked,"actualExternalLanguageCompilerStillRequired":true,"actualOriginalSourceDefectNotEstablishedByInternalImport":true,"actualExecutionEstablished":false}));advance_entry(&mut cursor);continue;}};
+   if imported["state"]!=(if linked{"linked"}else{"imported"}){observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalCallableName":entry,"actualNativeRepresentationUnresolved":imported["state"],"actualNativeLinkedArtifactAttempt":linked,"actualExternalLanguageCompilerStillRequired":true,"actualOriginalSourceDefectNotEstablishedByInternalImport":true,"actualExecutionEstablished":false}));advance_entry(&mut cursor);continue;}
+   let binding=if linked{&imported["originalEntryBinding"]}else{&imported["binding"]};
+   if binding["sourceSha256"]!=pin||binding["entry"]!=entry||!imported["program"].is_object(){return Err("E_INTEGRITY: native learned source import identity".into());}
+   let mut observation=json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalCallableName":entry,"actualSourceDerivedExecutableProgram":imported["program"],"actualNativeSourceBinding":binding,"actualClosedProgramImportEstablished":true,"actualExecutionEstablished":false,"actualOriginalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+   if linked{
+    if imported["repositoryId"]!=request["snapshot"]["repositoryId"]||imported["revision"]!=candidate["actualSourceArtifactDigest"]||imported["entry"]!=request["entry"]||imported["ambientModuleCodeExecuted"]!=false||imported["publicationAuthorized"]!=false||binding["sourcePath"]!=path||imported["providedSourceUnits"].as_u64()!=Some(artifact_pins.len()as u64){return Err("E_INTEGRITY: native learned linked source receipt changed".into());}
+    observation["actualNativeLinkedArtifactEvidence"]=json!({"actualSourceArtifactDigest":candidate["actualSourceArtifactDigest"],"sourceUnits":imported["sourceUnits"],"sourceClosure":imported["sourceClosure"],"snapshotDigest":imported["snapshotDigest"],"closureDigest":imported["closureDigest"],"ambientModuleCodeExecuted":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+    if imported["sourceClosure"].as_array().is_some_and(|closure|closure.iter().any(|row|files.iter().any(|f|f["path"]==row["path"]&&f["actualModelDeclaredArtifactPath"]!=true))){observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalCallableName":entry,"actualNativeRepresentationUnresolved":"original dependency module path was not supplied by native generation","actualNativeLinkedArtifactAttempt":true,"actualExternalLanguageCompilerStillRequired":true,"actualOriginalSourceDefectNotEstablishedByInternalImport":true,"actualExecutionEstablished":false}));advance_entry(&mut cursor);continue;}
+    if !linked_learned_observation_matches(candidate,&observation){return Err("E_INTEGRITY: native learned linked source closure changed".into());}
+   }
    if let Err(e)=crate::cognition::engineering::validate_owned_execution(&observation["actualSourceDerivedExecutableProgram"]){observation["actualPureExecutionUnresolved"]=json!(e);observations.push(observation);advance_entry(&mut cursor);continue;}
    cursor["pending"]=observation;
   }
-  let mut observation=cursor["pending"].clone();if observation["actualOriginalSourceSha256"]!=pin||observation["actualOriginalCallableName"]!=entry||observation["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: retained native learned source declaration changed".into());}
+  let mut observation=cursor["pending"].clone();if observation["actualOriginalSourceSha256"]!=pin||observation["actualOriginalCallableName"]!=entry||observation["externalEffectsAuthorized"]!=false||!linked_learned_observation_matches(candidate,&observation){return Err("E_INTEGRITY: retained native learned source declaration changed".into());}
   let binding=&observation["actualNativeSourceBinding"];let no_arguments=json!({});let actual_input=input.as_ref().or_else(||binding["parameters"].as_array().is_some_and(Vec::is_empty).then_some(&no_arguments));
   let Some(actual_input)=actual_input else{observations.push(observation);advance_entry(&mut cursor);continue;};
   if cursor["vm"].is_null(){
@@ -437,7 +487,7 @@ fn advance_whole_project_preview(s:&mut Interaction,grant:&Value,available:u64,h
  finish_whole_project_preview(s,candidates,complete,portfolio_receipt)
 }
 fn finish_whole_project_preview(s:&mut Interaction,mut candidates:BTreeMap<String,Value>,complete:BTreeSet<String>,portfolio_receipt:Value)->Result<(),String>{
- let actual_observations=candidates.values().flat_map(|candidate|candidate["actualNativeLearnedClosedProgramObservations"].as_array().into_iter().flatten()).filter(|row|row["actualExecutionEstablished"]==true&&row["actualNativeExecutionObservation"]["state"]=="completed").map(|row|json!({"sourcePath":row["actualOriginalSourcePath"],"sourceSha256":row["actualOriginalSourceSha256"],"callable":row["actualOriginalCallableName"],"actualObservedResult":row["actualNativeExecutionObservation"]["result"],"actualIndependentObjectiveFulfillmentEstablished":false})).collect::<Vec<_>>();
+ let actual_observations=candidates.values().flat_map(|candidate|candidate["actualNativeLearnedClosedProgramObservations"].as_array().into_iter().flatten().filter(move |row|linked_learned_observation_matches(candidate,row))).filter(|row|row["actualExecutionEstablished"]==true&&row["actualNativeExecutionObservation"]["state"]=="completed").map(|row|json!({"sourcePath":row["actualOriginalSourcePath"],"sourceSha256":row["actualOriginalSourceSha256"],"callable":row["actualOriginalCallableName"],"actualObservedResult":row["actualNativeExecutionObservation"]["result"],"actualLinkedSourceArtifactDigest":row["actualNativeLinkedArtifactEvidence"]["actualSourceArtifactDigest"],"actualLinkedSourceClosureDigest":row["actualNativeLinkedArtifactEvidence"]["closureDigest"],"actualIndependentObjectiveFulfillmentEstablished":false})).collect::<Vec<_>>();
  s.answers["actualNativeLearnedExecutedCandidateResults"]=json!(actual_observations);let execution_surface=if actual_observations.len()==1{let row=&actual_observations[0];format!(" The isolated native execution of {} returned {}. This is an observed candidate value, not independent proof of the complete objective.",row["callable"].as_str().unwrap_or("the generated callable"),row["actualObservedResult"])}else if actual_observations.len()>1{format!(" {} distinct candidate executions returned results; no independent criterion established a single correct solution.",actual_observations.len())}else{String::new()};
  s.pending=None;s.blocker=Value::Null;s.phase="done".into();
  let chosen=if complete.len()==1{complete.iter().next().cloned()}else if complete.is_empty()&&candidates.len()==1{candidates.keys().next().cloned()}else{None};

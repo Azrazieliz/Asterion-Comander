@@ -220,9 +220,15 @@ public final class ControlCognitionActivity extends Activity {
     private volatile String tab="Work";
     private int memoryVisible=MemoryPage.VISIBLE,tasksVisible=40,memoryLimit=MemoryPage.BATCH;
     private WorkRows.Filter workFilter=WorkRows.Filter.ALL;
+    // Presentation only; null means all published projects, not a Work authority.
+    private String workProjectScope;
     private volatile boolean alive;
     private boolean observing,started;
     private PendingExport pendingExport;
+    private final SharedPreferences.OnSharedPreferenceChangeListener semanticReviewPreference=(prefs,key)->{
+        if(ControlAssistantPreferences.reuseHistory(this))return;
+        ui.post(()->{if(!alive)return;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet())){WorkEvidence work=evidenceDialogs.get(dialog);if(work!=null&&work.semanticReview!=null){evidenceDialogs.remove(dialog);dialog.dismiss();}}});
+    };
     private final SharedPreferences.OnSharedPreferenceChangeListener presencePreference=(prefs,key)->ui.post(()->{
         if(!alive||!started)return;
         if(presenceLayout.scale.equals(key))syncPresenceSize(prefs);
@@ -239,6 +245,7 @@ public final class ControlCognitionActivity extends Activity {
             restoredImportFloor=nextImportRequest=Math.max(IMPORT_SOURCE,saved.getInt("nextSourcePicker",IMPORT_SOURCE));
             tab=saved.getString("tab","Work");memoryProject=saved.getString("memoryProject","*");
             try{workFilter=WorkRows.Filter.valueOf(saved.getString("workFilter","ALL"));}catch(IllegalArgumentException obsolete){workFilter=WorkRows.Filter.ALL;}
+            String savedWorkProject=saved.getString("workProjectScope");if(WorkRows.validProject(savedWorkProject))workProjectScope=savedWorkProject;
             memoryInput=new MemoryInput(saved.getString("query",""),saved.getString("memoryDraft",null));
             if("Work".equals(tab))focusedBundle=ControlParallelBundleView.Scope.of(saved.getString("workBundleProject"),saved.getString("workBundleDigest"));
         }
@@ -269,6 +276,7 @@ public final class ControlCognitionActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);body=DesignSystem.vertical(this);body.setPadding(dp(18),dp(4),dp(18),dp(24));scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).registerOnSharedPreferenceChangeListener(presencePreference);
+        ControlAssistantPreferences.watchOwnerSettings(this,semanticReviewPreference);
         characters.resumeLocalPickerAfterRecreation(getLastNonConfigurationInstance());
         renderTabs();
     }
@@ -347,6 +355,7 @@ public final class ControlCognitionActivity extends Activity {
         out.putInt("nextSourcePicker",nextImportRequest);
         out.putString("tab",tab);out.putString("query",memoryInput.submitted());out.putString("memoryProject",memoryProject);
         out.putString("workFilter",workFilter.name());
+        if(workProjectScope!=null)out.putString("workProjectScope",workProjectScope);
         if(focusedBundle!=null){out.putString("workBundleProject",focusedBundle.project());out.putString("workBundleDigest",focusedBundle.digest());}
         if(!memoryInput.draft().equals(memoryInput.submitted()))out.putString("memoryDraft",memoryInput.draft());
         super.onSaveInstanceState(out);
@@ -363,6 +372,7 @@ public final class ControlCognitionActivity extends Activity {
         if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
         alive=false;observation.stop();characters.destroy();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(presencePreference);
+        ControlAssistantPreferences.unwatchOwnerSettings(this,semanticReviewPreference);
         reads.shutdownNow();ui.removeCallbacksAndMessages(null);if(pendingExport!=null)pendingExport.wipePrivateCapsule();pendingExport=null;super.onDestroy();
     }
     private int dp(float value){return DesignSystem.dp(this,value);}
@@ -397,7 +407,7 @@ public final class ControlCognitionActivity extends Activity {
             characterTransform=null;
             old.dismiss();
         }
-        if("Work".equals(selection)){workFilter=WorkRows.Filter.ALL;tasksVisible=40;}
+        if("Work".equals(selection)){workFilter=WorkRows.Filter.ALL;workProjectScope=null;tasksVisible=40;}
         tab=selection;renderTabs();renderBody();
     }
     private void renderTabs(){
@@ -562,7 +572,7 @@ public final class ControlCognitionActivity extends Activity {
                 if(pendingExport!=null&&pendingExport.owner()!=null&&!pendingExport.owner().exportCurrent(captured)){pendingExport.wipePrivateCapsule();pendingExport=PendingExport.WITHDRAWN;}
                 if(!evidenceDialogs.isEmpty())for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet())){
                     WorkEvidence work=evidenceDialogs.get(dialog);
-                    if(removed||(work!=null&&previous!=captured&&!work.current(previous,captured))){
+                    if(removed||(work!=null&&work.semanticReview!=null&&!ControlAssistantPreferences.reuseHistory(this))||(work!=null&&previous!=captured&&!work.current(previous,captured))){
                         // Do not wait for Android's deferred onDismiss before retiring callbacks.
                         evidenceDialogs.remove(dialog);dialog.dismiss();
                     }
@@ -595,17 +605,36 @@ public final class ControlCognitionActivity extends Activity {
         }
         private final int[] older;
         private final byte[] filterMask;
+        // Index only original row positions by published project. No additional
+        // copy of request/result or private task data.
+        private final int[] projectOlder;
+        private record ProjectTally(int[] byFilter,int[] running,int[] newest){}
+        private final java.util.TreeMap<String,ProjectTally> projectTallies=new java.util.TreeMap<>();
         private final int[] newest={-1,-1,-1};
         private final int[] filterCount=new int[Filter.values().length];
         private int size,running;
-        WorkRows(int length){older=new int[length];filterMask=new byte[length];}
+        WorkRows(int length){older=new int[length];filterMask=new byte[length];projectOlder=new int[length];}
+        static boolean validProject(String name){return name!=null&&!name.isBlank()&&!"*".equals(name)&&name.codePoints().noneMatch(Character::isISOControl);}
+        static String projectOf(JSONObject task){
+            // Same original request project as the existing Work evidence
+            // admission. Legacy requests lacking a project use General;
+            // malformed explicit values are not relabelled as another project.
+            if(task==null||!WorkLinks.published(task))return null;
+            JSONObject request=task.optJSONObject("request");if(request==null)return null;
+            if(!request.has("project"))return "General";
+            Object raw=request.opt("project");return raw instanceof String name&&validProject(name)?name:null;
+        }
+        java.util.List<String> projects(){return java.util.List.copyOf(projectTallies.keySet());}
+        private int running(String project){ProjectTally tally=project==null?null:projectTallies.get(project);return project==null?running:tally==null?0:tally.running()[0];}
         void visit(int row,String status,JSONObject task){
             // Observe duplicate IDs even on withheld rows. A retired row
             // cannot be shown again as a card or through a dependency link.
             links.locate(row,task);
-            if(WorkLinks.published(task))index(row,status);
+            if(WorkLinks.published(task))index(row,status,ControlSemanticTaskImpact.requiresReview(task),projectOf(task));
         }
-        void index(int row,String status){
+        void index(int row,String status){index(row,status,false);}
+        void index(int row,String status,boolean reassessment){index(row,status,reassessment,null);}
+        private void index(int row,String status,boolean reassessment,String project){
             int group="running".equals(status)?0:terminal(status)?2:1;
             older[row]=newest[group];newest[group]=row;
             if(group==0)running++;
@@ -616,24 +645,36 @@ public final class ControlCognitionActivity extends Activity {
                 case "completed","succeeded","cancelled","canceled" -> Filter.HISTORY.mask;
                 default -> Filter.ATTENTION.mask;
             };
+            if(reassessment)membership|=Filter.ATTENTION.mask;
             filterMask[row]=(byte)membership;
             filterCount[Filter.ALL.ordinal()]++;
             if((membership&Filter.ACTIVE.mask)!=0)filterCount[Filter.ACTIVE.ordinal()]++;
             if((membership&Filter.ATTENTION.mask)!=0)filterCount[Filter.ATTENTION.ordinal()]++;
             if((membership&Filter.HISTORY.mask)!=0)filterCount[Filter.HISTORY.ordinal()]++;
+            if(project!=null){
+                ProjectTally tally=projectTallies.computeIfAbsent(project,id->new ProjectTally(new int[Filter.values().length],new int[1],new int[]{-1,-1,-1}));
+                int[] count=tally.byFilter();count[Filter.ALL.ordinal()]++;
+                for(Filter filter:Filter.values())if(filter!=Filter.ALL&&(membership&filter.mask)!=0)count[filter.ordinal()]++;
+                if(group==0)tally.running()[0]++;
+                projectOlder[row]=tally.newest()[group];tally.newest()[group]=row;
+            }
             size++;
         }
         int size(){return size;}
         int nextLimit(int shown){return shown+Math.min(40,size-shown);}
         int display(int limit,java.util.function.IntConsumer render){return display(Filter.ALL,limit,render);}
-        int count(Filter filter){return filterCount[filter.ordinal()];}
-        int nextLimit(Filter filter,int shown){return shown+Math.min(40,count(filter)-shown);}
-        int display(Filter filter,int limit,java.util.function.IntConsumer render){
-            if(count(filter)==0)return 0;
+        int count(Filter filter){return count(filter,null);}
+        int count(Filter filter,String project){ProjectTally tally=project==null?null:projectTallies.get(project);return project==null?filterCount[filter.ordinal()]:tally==null?0:tally.byFilter()[filter.ordinal()];}
+        int nextLimit(Filter filter,int shown){return nextLimit(filter,null,shown);}
+        int nextLimit(Filter filter,String project,int shown){return shown+Math.min(40,Math.max(0,count(filter,project)-shown));}
+        int display(Filter filter,int limit,java.util.function.IntConsumer render){return display(filter,null,limit,render);}
+        int display(Filter filter,String project,int limit,java.util.function.IntConsumer render){
+            if(count(filter,project)==0)return 0;
             int shown=0;
-            if(filter==Filter.ALL||filter==Filter.ACTIVE)limit=Math.max(running,limit);
-            for(int first:newest){
-                for(int row=first;row>=0&&shown<limit;row=older[row]){
+            if(filter==Filter.ALL||filter==Filter.ACTIVE)limit=Math.max(running(project),limit);
+            int[] chain=project==null?newest:projectTallies.get(project).newest();int[] previous=project==null?older:projectOlder;
+            for(int first:chain){
+                for(int row=first;row>=0&&shown<limit;row=previous[row]){
                     if(filter!=Filter.ALL&&(filterMask[row]&filter.mask)==0)continue;
                     render.accept(row);shown++;
                 }
@@ -697,10 +738,13 @@ public final class ControlCognitionActivity extends Activity {
         private final int index;
         private final boolean preview;
         private final ElysiumInitiative.Proposal initiative;
-        WorkEvidence(int index){this(index,false,null);}
-        private WorkEvidence(int index,boolean preview,ElysiumInitiative.Proposal initiative){this.index=index;this.preview=preview;this.initiative=initiative;}
-        WorkEvidence withInitiative(ElysiumInitiative.Proposal proposal){return new WorkEvidence(index,preview,proposal);}
-        WorkEvidence resultPreview(){return new WorkEvidence(index,true,initiative);}
+        private final String semanticMarker,semanticReview,exactPreviewResult;
+        WorkEvidence(int index){this(index,false,null,null,null,null);}
+        private WorkEvidence(int index,boolean preview,ElysiumInitiative.Proposal initiative,String semanticMarker,String semanticReview,String exactPreviewResult){this.index=index;this.preview=preview;this.initiative=initiative;this.semanticMarker=semanticMarker;this.semanticReview=semanticReview;this.exactPreviewResult=exactPreviewResult;}
+        WorkEvidence withInitiative(ElysiumInitiative.Proposal proposal){return new WorkEvidence(index,preview,proposal,semanticMarker,semanticReview,exactPreviewResult);}
+        WorkEvidence resultPreview(){return new WorkEvidence(index,true,initiative,semanticMarker,semanticReview,exactPreviewResult);}
+        WorkEvidence withSemanticReview(String marker,String review){return new WorkEvidence(index,true,initiative,marker,review,exactPreviewResult);}
+        WorkEvidence withExactPreview(String result){return new WorkEvidence(index,true,initiative,semanticMarker,semanticReview,result);}
         private JSONObject row(JSONObject state){
             JSONArray tasks=state.optJSONArray("tasks");
             return tasks==null?null:tasks.optJSONObject(index);
@@ -718,6 +762,8 @@ public final class ControlCognitionActivity extends Activity {
             if(loaded<0||receipt(after.optJSONObject("work"),"revision")<loaded)return false;
             JSONObject a=row(before),b=row(after);
             if(!WorkLinks.published(a)||!WorkLinks.published(b))return false;
+            if(semanticReview!=null)try{if(!semanticReview.equals(ControlSemanticTaskImpact.review(after,b.getString("id"),semanticMarker).opt("reviewDigest")))return false;}catch(Exception stale){return false;}
+            if(exactPreviewResult!=null)try{if(!exactPreviewResult.equals(ControlCognitiveTasks.requestSha256(b.getJSONObject("result"))))return false;}catch(Exception stale){return false;}
             // A result sheet describes the current outcome. A separate exact
             // evidence view is a snapshot, still subject to the same withdrawal
             // rules. Reconciliation can change the reason while staying blocked.
@@ -849,26 +895,51 @@ public final class ControlCognitionActivity extends Activity {
         if(focusedBundle!=null){renderReviewedBundle(tasks,focusedBundle);return;}
         if(tasks.length()==0){LinearLayout empty=card("No ongoing work","Start a task in Chat. Its progress and results will appear here.");card(empty);return;}
         if(rows.links.limited)body.addView(text("Partial dependency map. Open Evidence for each task’s recorded inputs.",13,DesignSystem.WARNING,false));
-        WorkRows.Filter filter=workFilter;
-        body.addView(button(filter.label+" · "+rows.count(filter)+" of "+rows.size()+" — Change view",()->{
-            if(!alive||!started||!"Work".equals(tab))return;
-            WorkRows current=workRows;if(current==null)return;
-            WorkRows.Filter[] choices=WorkRows.Filter.values();
-            String[] labels=new String[choices.length];
-            for(int i=0;i<choices.length;i++)labels[i]=choices[i].label+" · "+current.count(choices[i]);
-            new AlertDialog.Builder(this).setTitle("Show work").setSingleChoiceItems(labels,workFilter.ordinal(),(d,i)->{
-                d.dismiss();if(!alive||!started||!"Work".equals(tab))return;
-                workFilter=choices[i];tasksVisible=40;renderBody();
-            }).setNegativeButton("Cancel",null).show();
-        }));
+        WorkRows.Filter filter=workFilter;String scope=workProjectScope;
+        int total=rows.count(WorkRows.Filter.ALL,scope),matching=rows.count(filter,scope);
+        body.addView(button((scope==null?"All projects":scope)+" · "+filter.label+" · "+matching+" of "+total+" — Change view",this::chooseWorkView));
         gap(body,10);
-        int shown=rows.display(filter,tasksVisible,index->renderTask(index,tasks.optJSONObject(index)));
-        if(shown==0)card(card("No matching work","Choose another view to see your other tasks."));
-        if(rows.count(filter)>shown)body.addView(button("Show more work ("+(rows.count(filter)-shown)+")",()->{
-            if(!alive||!started||rows!=workRows||!"Work".equals(tab)||filter!=workFilter)return;
-            tasksVisible=rows.nextLimit(filter,shown);
+        int shown=rows.display(filter,scope,tasksVisible,index->renderTask(index,tasks.optJSONObject(index)));
+        if(shown==0)card(card("No matching work",scope==null?"Choose another status to see your other tasks.":"No matching tasks in this exact project. Change view to see other projects or statuses."));
+        if(matching>shown)body.addView(button("Show more work ("+(matching-shown)+")",()->{
+            if(!alive||!started||rows!=workRows||!"Work".equals(tab)||filter!=workFilter||!java.util.Objects.equals(scope,workProjectScope))return;
+            tasksVisible=rows.nextLimit(filter,scope,shown);
             renderBody();
         }));
+    }
+    private void chooseWorkView(){
+        if(!alive||!started||!"Work".equals(tab)||focusedWorker!=null||focusedBundle!=null)return;
+        WorkRows observed=workRows;if(observed==null)return;
+        java.util.ArrayList<String> projects=new java.util.ArrayList<>(observed.projects());
+        if(workProjectScope!=null&&!projects.contains(workProjectScope))projects.add(workProjectScope);
+        String current=currentConversationProject();if(projects.remove(current))projects.add(0,current);
+        java.util.ArrayList<String> labels=new java.util.ArrayList<>();labels.add("All projects");
+        for(String name:projects)labels.add("Project · "+name+(name.equals(current)?" (current conversation)":""));
+        LinearLayout form=form();form.addView(text("Project",14,DesignSystem.TEXT,true));
+        android.widget.Spinner project=new android.widget.Spinner(this);project.setContentDescription("Original Work project");
+        project.setAdapter(new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));
+        project.setSelection(workProjectScope==null?0:projects.indexOf(workProjectScope)+1);form.addView(project,new LinearLayout.LayoutParams(-1,-2));
+        gap(form,12);form.addView(text("Status",14,DesignSystem.TEXT,true));
+        android.widget.Spinner status=new android.widget.Spinner(this);status.setContentDescription("Work status");form.addView(status,new LinearLayout.LayoutParams(-1,-2));
+        WorkRows.Filter[] choices=WorkRows.Filter.values();
+        java.util.function.IntFunction<String> selectedProject=index->index==0?null:projects.get(index-1);
+        java.util.function.IntConsumer refreshStatuses=index->{
+            if(index<0||index>projects.size())return;String name=selectedProject.apply(index);
+            int previous=status.getSelectedItemPosition();if(previous<0)previous=workFilter.ordinal();
+            WorkRows latest=workRows==null?observed:workRows;String[] statuses=new String[choices.length];
+            for(int i=0;i<choices.length;i++)statuses[i]=choices[i].label+" · "+latest.count(choices[i],name);
+            status.setAdapter(new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,statuses));status.setSelection(previous);
+        };
+        refreshStatuses.accept(project.getSelectedItemPosition());
+        project.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> a,View v,int which,long id){refreshStatuses.accept(which);}
+            public void onNothingSelected(android.widget.AdapterView<?> a){}
+        });
+        new AlertDialog.Builder(this).setTitle("Show work").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Apply",(d,w)->{
+            if(!alive||!started||!"Work".equals(tab)||focusedWorker!=null||focusedBundle!=null)return;
+            int p=project.getSelectedItemPosition(),f=status.getSelectedItemPosition();if(p<0||p>projects.size()||f<0||f>=choices.length)return;
+            workProjectScope=selectedProject.apply(p);workFilter=choices[f];tasksVisible=40;renderBody();
+        }).show();
     }
     private void openReviewedBundle(String project,String digest){
         ControlParallelBundleView.Scope selected=ControlParallelBundleView.Scope.of(project,digest);
@@ -1014,6 +1085,7 @@ public final class ControlCognitionActivity extends Activity {
         JSONObject request=task.optJSONObject("request");String operation=task.optString("operation",request==null?"":request.optString("operation",request.optString("op")));
         String language=ControlLanguageWorkPreview.label(operation);
         TextView type=text(language==null?operationLabel(operation):language,12,DesignSystem.MUTED,false);type.setPadding(dp(10),0,0,0);row.addView(type,new LinearLayout.LayoutParams(0,-2,1));gap(c,10);c.addView(row);
+        String origin=WorkRows.projectOf(task);if(origin!=null){gap(c,5);c.addView(text("Project · "+origin,12,DesignSystem.MUTED,false));}
         if(focusedBundle!=null&&focusedBundle.equals(ControlParallelBundleView.scope(task))){
             String lane=request.optString("parallelLaneId"),capability=request.optString("parallelCapability");
             gap(c,6);c.addView(text(lane+" · "+capability+" · "+task.optLong("attempts")+" actual attempts",12,DesignSystem.MUTED,false));
@@ -1022,7 +1094,7 @@ public final class ControlCognitionActivity extends Activity {
         String problem=controls.note(task);
         if(!problem.isBlank()){gap(c,10);c.addView(text(problem,14,DesignSystem.WARNING,false));}
         JSONObject semanticImpact=task.optJSONObject("semanticReassessment");
-        if(semanticImpact!=null&&Boolean.TRUE.equals(semanticImpact.opt("reassessmentRequired"))){
+        if(ControlSemanticTaskImpact.requiresReview(task)){
             gap(c,8);c.addView(text("A later source-backed correction affects this Work or its inputs. Its original objective and result are preserved; reassessment is needed.",13,DesignSystem.WARNING,false));
         }
 
@@ -1039,6 +1111,13 @@ public final class ControlCognitionActivity extends Activity {
         }
         gap(c,12);WorkRows snapshot=workRows;WorkActions actions=new WorkActions(()->alive&&started&&"Work".equals(tab)&&snapshot==workRows);
         long reviewedCreated=receipt(task,"createdAt");String reviewedOperation=operation;
+        if(ControlSemanticTaskImpact.requiresReview(task)&&ControlAssistantPreferences.reuseHistory(this)){
+            actions.primary("Review changed premises",()->{
+                if(!alive||!started||snapshot!=workRows||!ControlAssistantPreferences.reuseHistory(this))return;
+                try{reviewSemanticWorkImpact(new WorkEvidence(index),id,ControlCognitiveTasks.requestSha256(semanticImpact));}
+                catch(Exception unavailable){showNotice("The exact source correction is no longer available.");}
+            });
+        }
         if(!controls.primary().isBlank())actions.primary("pause".equals(controls.requested())&&"resume".equals(controls.primary())?"Withdraw pause":human(controls.primary()),
             ()->taskAction(id,reviewedCreated,reviewedOperation,controls.primary()));
         if(!controls.requested().isBlank()){
@@ -1168,6 +1247,62 @@ public final class ControlCognitionActivity extends Activity {
         if(result!=null&&result!=JSONObject.NULL)actions.more("Task & request evidence",taskEvidence);
         else actions.primary("Evidence",taskEvidence);
         c.addView(actions.view());card(c);
+    }
+    /** Review the exact latest source correction only when explicitly
+     * selected. The native appraisal is distinct from this task's original
+     * result and scheduler status; no rerun, write or new authority follows. */
+    private void reviewSemanticWorkImpact(WorkEvidence evidence,String taskId,String marker){
+        if(!alive||!started||!ControlAssistantPreferences.reuseHistory(this))return;
+        perform(()->{if(!ControlAssistantPreferences.reuseHistory(this))throw new SecurityException("History reuse is disabled.");JSONObject review=ControlSemanticTaskImpact.review(runtime.snapshot(),taskId,marker);if(!ControlAssistantPreferences.reuseHistory(this))throw new SecurityException("History reuse is disabled.");return review;},review->{
+            try{
+                if(!ControlAssistantPreferences.reuseHistory(this)||!"Work".equals(tab)||!taskId.equals(evidence.row(state)==null?null:evidence.row(state).opt("id")))return;
+                WorkEvidence exact=evidence.withSemanticReview(marker,review.getString("reviewDigest"));if(!exact.current(state,state)){showNotice("The original source correction changed. Reopen Work to review it.");return;}
+                LinearLayout content=form();content.addView(text(review.getString("originalWorkObjective"),16,DesignSystem.TEXT,true));
+                content.addView(text("Original Work status: "+human(review.getString("originalRecordedStatus"))+". "+(review.optBoolean("originalResultRecorded")?"Its original result is preserved.":"No result was recorded yet.")+" No task has been re-run by this review.",13,DesignSystem.MUTED,false));
+                gap(content,12);content.addView(text("Original owner statement",16,DesignSystem.TEXT,true));TextView original=text(review.getJSONObject("originalStatement").getString("text"),14,DesignSystem.TEXT,false);original.setTextIsSelectable(true);content.addView(original);
+                gap(content,12);content.addView(text("Later owner statement",16,DesignSystem.TEXT,true));TextView correction=text(review.getJSONObject("correctiveStatement").getString("text"),14,DesignSystem.TEXT,false);correction.setTextIsSelectable(true);content.addView(correction);
+                gap(content,12);content.addView(text("What the native assessment changed",16,DesignSystem.TEXT,true));JSONObject update=review.getJSONObject("nativeReassessment");
+                JSONArray direct=update.optJSONArray("directConditionChanges"),scope=update.optJSONArray("actualComposedConditionChanges");int listed=0;
+                for(int i=0;direct!=null&&i<direct.length();i++){
+                    JSONObject change=direct.getJSONObject(i);String kind=human(change.optString("conditionKind","condition")),before=human(change.optString("previousActualStatus","unassessed")),after=human(change.optString("currentActualStatus","unknown"));
+                    String label=kind+": "+before+" → "+after+(change.optBoolean("actualComplexScopedConstituentOnly")?" (part of a larger condition)":"")+(change.optBoolean("earlierStatementExplicitlyRevised")?" · earlier statement revised":"");
+                    gap(content,6);String excerpt=ControlSemanticTaskImpact.exactConditionExcerpt(change,review.getJSONObject("originalStatement"));
+                    if(!excerpt.isEmpty()){TextView quote=text(excerpt,14,DesignSystem.TEXT,false);quote.setTextIsSelectable(true);content.addView(quote);}
+                    content.addView(text(label,14,DesignSystem.TEXT,false));listed++;
+                }
+                for(int i=0;scope!=null&&i<scope.length();i++){
+                    JSONObject change=scope.getJSONObject(i),before=change.optJSONObject("previous"),after=change.optJSONObject("current"),details=after==null?null:after.optJSONObject("details");
+                    if(before==null||after==null)continue;String summary=human(change.optString("kind","combined condition"))+": "+human(before.optString("status","unknown"))+" → "+human(after.optString("status","unknown"));
+                    if(details!=null&&!details.optString("actualCurrentApplicability").isBlank())summary+=" · "+human(details.optString("actualCurrentApplicability"));
+                    if(!after.optBoolean("actualCompleteEvidenceAssessment"))summary+=" · evidence still incomplete";
+                    gap(content,6);content.addView(text(summary,14,DesignSystem.TEXT,false));listed++;
+                }
+                if(listed==0)content.addView(text("The native result linked this Work to changed source dependencies. It did not enumerate a direct condition change in this retained receipt.",13,DesignSystem.MUTED,false));
+                int pending=update.optInt("actualPendingConditionCount",-1);if(pending>=0)content.addView(text(pending+" condition assessments still pending in the native receipt.",13,DesignSystem.MUTED,false));
+                gap(content,8);content.addView(text("These are the native source-based assessments, not independently established facts or proof of a corrected outcome.",13,DesignSystem.WARNING,false));
+                LinearLayout detailsView=DesignSystem.vertical(this);detailsView.setVisibility(View.GONE);
+                content.addView(button("Exact native evidence",()->{if(!ControlAssistantPreferences.reuseHistory(this)||!exact.current(state,state))return;
+                    if(detailsView.getChildCount()==0)try{TextView data=text(update.toString(2),12,DesignSystem.TEXT,false);data.setTextIsSelectable(true);detailsView.addView(data);}catch(Exception unavailable){showNotice("Exact native evidence is unavailable.");return;}
+                    detailsView.setVisibility(detailsView.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
+                }));content.addView(detailsView);
+                ScrollView scroll=new ScrollView(this);scroll.addView(content);AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Review changed premises").setView(scroll).setPositiveButton("Close",null);
+                if(review.optString("workConversation").matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))builder.setNeutralButton("Discuss in Chat",(d,w)->openSemanticWorkDiscussion(exact,taskId));
+                AlertDialog dialog=builder.create();
+                track(dialog,exact);
+            }catch(Exception unavailable){showNotice("The exact source correction is no longer available.");}
+        });
+    }
+    private void openSemanticWorkDiscussion(WorkEvidence exact,String taskId){
+        if(!alive||!started||!ControlAssistantPreferences.reuseHistory(this)||!exact.current(state,state))return;
+        JSONObject task=exact.row(state),request=task.optJSONObject("request");if(request==null)return;String resultPin="";
+        try{JSONObject choice=ControlWorkEvidence.selection(task,request.optString("project",""),request.getString("conversation_id"));if(choice!=null)resultPin=choice.getString("resultDigest");}catch(Exception unavailable){/* Reopen the original conversation only. */}
+        final String selectedResult=resultPin;
+        perform(()->{if(!ControlAssistantPreferences.reuseHistory(this))throw new SecurityException("History reuse is disabled.");
+            JSONObject current=ControlSemanticTaskImpact.review(runtime.snapshot(),taskId,exact.semanticMarker);if(!exact.semanticReview.equals(current.opt("reviewDigest")))throw new SecurityException("The original source correction changed.");
+            if(selectedResult.isEmpty())runtime.workConversationScope(taskId);else runtime.reviewedSharedWorkResult(taskId,selectedResult);return new JSONObject();},ignored->{
+                if(!alive||!started||!"Work".equals(tab)||!ControlAssistantPreferences.reuseHistory(this)||!exact.current(state,state))return;
+                Intent handoff=new Intent(this,AssistantActivity.class).putExtra("shared_work_task",taskId);if(!selectedResult.isEmpty())handoff.putExtra(AssistantActivity.SHARED_WORK_RESULT,selectedResult);startActivity(handoff);
+            });
     }
     private record WorkChoice(String label,Runnable action){}
     /** Keep owner controls and deliverables visible. Every additional
@@ -3901,7 +4036,7 @@ public final class ControlCognitionActivity extends Activity {
             row.primary("Review generated source alternatives",()->chooseGeneratedPortfolio(alternative,sheet));
         if(sheet!=null&&value instanceof JSONObject visual&&nativeVisualPreviewCandidate(visual)!=null)row.primary("Open native visual locally…",()->previewWorkVisual(visual,sheet));
         if(sheet!=null&&value instanceof JSONObject office&&generatedOfficeReviewAvailable(office))
-            row.primary("Analyze or revise generated Office file…",()->reviewGeneratedOfficeResult(office,sheet));
+            row.primary("Revise or export generated document…",()->reviewGeneratedOfficeResult(office,sheet));
         if(sheet!=null&&value instanceof JSONObject generated&&generatedSystemFiles(generated)!=null){
             row.primary("Browse generated files",()->browseGeneratedSystem(generated,sheet));
             addAction(row,"Continue from generated project source…",()->reviewGeneratedRepository(generated,sheet));
@@ -3969,15 +4104,16 @@ public final class ControlCognitionActivity extends Activity {
         try{return ControlGeneratedSourcePortfolio.preview(draft,draft.getString("originalObjective"),draft.getString("sourceRoot"),"native original source").files();}
         catch(Exception invalid){return null;}
     }
-    private static java.util.List<ControlGeneratedSourcePortfolio.Choice> generatedProjectChoices(JSONObject result)throws Exception{
+    private static ControlGeneratedSourcePortfolio.Assessment generatedProjectAssessment(JSONObject result)throws Exception{
         if("asterion.control.whole-project-original-goal/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("exactReviewedOriginalSourcesStillLive")))
-            return ControlGeneratedSourcePortfolio.work(result);
+            return ControlGeneratedSourcePortfolio.assessWork(result);
         if("asterion.control.interaction-result/1".equals(result.opt("schema"))&&"answered".equals(result.opt("state"))){
             JSONObject answers=result.optJSONObject("answers"),intent=answers==null?null:answers.optJSONObject("wholeProjectIntent");
-            if(intent!=null)return ControlGeneratedSourcePortfolio.interaction(result,intent.getString("originalObjective"),intent.getString("sourceRoot"));
+            if(intent!=null)return ControlGeneratedSourcePortfolio.assessInteraction(result,intent.getString("originalObjective"),intent.getString("sourceRoot"));
         }
-        return java.util.List.of();
+        return new ControlGeneratedSourcePortfolio.Assessment(java.util.List.of(),0);
     }
+    private static java.util.List<ControlGeneratedSourcePortfolio.Choice> generatedProjectChoices(JSONObject result)throws Exception{return generatedProjectAssessment(result).choices();}
     private static JSONArray selectedGeneratedFiles(JSONObject result,String candidatePin)throws Exception{
         if(candidatePin==null)return generatedSystemFiles(result);
         for(var choice:generatedProjectChoices(result))if(candidatePin.equals(choice.pin()))return choice.files();
@@ -4003,10 +4139,12 @@ public final class ControlCognitionActivity extends Activity {
             if(!owner.current(state))return;
             reads.execute(()->{
                 try{
-                    java.util.List<ControlGeneratedSourcePortfolio.Choice> choices=generatedProjectChoices(result);
+                    var assessment=generatedProjectAssessment(result);
+                    java.util.List<ControlGeneratedSourcePortfolio.Choice> choices=assessment.choices();
                     ui.post(()->{
                         if(!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state))return;
-                        if(choices.isEmpty()){showNotice("No reviewable exact generated source candidate remains.");return;}
+                        if(choices.isEmpty()){showNotice(assessment.unavailable()>0?assessment.notice():"No reviewable exact generated source candidate remains.");return;}
+                        if(assessment.unavailable()>0)showNotice(assessment.notice());
                         String[] labels=choices.stream().map(ControlGeneratedSourcePortfolio.Choice::label).toArray(String[]::new);
                         track(new AlertDialog.Builder(this).setTitle("Choose the exact generated source candidate").setItems(labels,(d,i)->{
                             if(!owner.current(state)||!evidenceDialogs.containsValue(sheet)||i<0||i>=choices.size())return;
@@ -4333,12 +4471,12 @@ public final class ControlCognitionActivity extends Activity {
                     if(publication==null)throw new SecurityException("Exact native Office publication not established");
                     String receipt=AssistantNativeOfficePublication.receipt(publication);
                     java.util.List<AssistantNativePublication.Choice> choices=AssistantNativeOfficePublication.choices(publication,receipt).stream()
-                        .filter(c->ControlOfficeSourceProjection.ordinaryDocumentSupports(c.mime())).toList();
+                        .filter(c->ControlOfficeSourceProjection.ordinaryDocumentSupports(c.mime())||NativeReflowableBook.MIME.equals(c.mime())).toList();
                     ui.post(()->{
                         if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
                         if(choices.isEmpty()){showNotice("No supported editable generated Office artifact is available. The original files remain exportable.");return;}
-                        String[] labels=choices.stream().map(c->c.filename()+" · "+c.sha256().substring(0,12)).toArray(String[]::new);
-                        track(new AlertDialog.Builder(this).setTitle("Choose the exact generated Office original")
+                        String[] labels=choices.stream().map(c->(NativeReflowableBook.MIME.equals(c.mime())?"Reflowable EPUB copy — save":c.filename()+" — revise")+" · "+c.sha256().substring(0,12)).toArray(String[]::new);
+                        track(new AlertDialog.Builder(this).setTitle("Choose a reviewed document artifact")
                             .setItems(labels,(d,which)->{
                                 if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet)||officeRevisionPanel!=null&&officeRevisionPanel.pending())return;
                                 startGeneratedOfficeRevision(publication,choices.get(which),owner,sheet,current);
@@ -4355,11 +4493,20 @@ public final class ControlCognitionActivity extends Activity {
             if(artifact==null||!choice.mime().equals(artifact.mime)||!choice.sha256().equals(artifact.digest())||!current.getAsBoolean())throw new SecurityException("Exact generated Office bytes changed");
             ui.post(()->{
                 if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet)||officeRevisionPanel!=null&&officeRevisionPanel.pending())return;
-                try{officeRevisionPanel().startGenerated(artifact,choice.sha256(),current);}
+                try{if(NativeReflowableBook.MIME.equals(artifact.mime)){stageReviewedBook(artifact,owner,sheet,current);return;}officeRevisionPanel().startGenerated(artifact,choice.sha256(),current);}
                 catch(Exception|OutOfMemoryError unavailable){showNotice("The exact generated Office file could not be opened for isolated revision.");}
             });
         }catch(Exception|OutOfMemoryError unavailable){ui.post(()->{if(alive&&started)showNotice("The original editable Office artifact changed or is unavailable.");});}});}
         catch(java.util.concurrent.RejectedExecutionException unavailable){showNotice("Office review is unavailable.");}
+    }
+    private void stageReviewedBook(AssistantArtifact book,WorkOwner owner,WorkEvidence sheet,java.util.function.BooleanSupplier current){
+        if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet)||!current.getAsBoolean()||pendingExport!=null)return;
+        track(new AlertDialog.Builder(this).setTitle("Save reflowable EPUB copy?").setMessage(book.filename+" · "+book.size()+" bytes\nSHA-256: "+book.digest()+"\n\nHost conversion preserves the native-authored heading and text blocks with an EPUB navigation hierarchy. This is a separate editable source copy, not a rendered-quality or publication claim. Choose device-local storage.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Save exact EPUB",(d,w)->{
+                if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet)||!current.getAsBoolean()||pendingExport!=null)return;
+                try{pendingExport=new PendingExport(book.data(),owner,false,null,book.digest());startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(NativeReflowableBook.MIME).addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(Intent.EXTRA_TITLE,book.filename).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION),EXPORT_RESULT);}
+                catch(Exception unavailable){if(pendingExport!=null)pendingExport.wipePrivateCapsule();pendingExport=null;showNotice("Local EPUB destination unavailable.");}
+            }).create(),sheet);
     }
     private void browseGeneratedSystem(JSONObject result,WorkEvidence sheet){browseGeneratedSystem(result,sheet,null);}
     private void browseGeneratedSystem(JSONObject result,WorkEvidence sheet,String candidatePin){
@@ -4374,11 +4521,11 @@ public final class ControlCognitionActivity extends Activity {
             track(new AlertDialog.Builder(this).setTitle("Generated files · "+files.size())
                 .setItems(labels,(d,i)->{
                     if(i>=0&&i<files.size()&&alive&&started&&evidenceDialogs.containsValue(sheet)&&owner.current(state))
-                        openGeneratedFile(files.get(i),owner,sheet);
+                        openGeneratedFile(files.get(i),files,owner,sheet);
                 }).setNegativeButton("Close",null).create(),sheet);
         }catch(Exception invalid){showNotice("The retained generated file manifest changed or is unavailable.");}
     }
-    private void openGeneratedFile(GeneratedWorkFiles.Entry file,WorkOwner owner,WorkEvidence sheet){
+    private void openGeneratedFile(GeneratedWorkFiles.Entry file,java.util.List<GeneratedWorkFiles.Entry> entries,WorkOwner owner,WorkEvidence sheet){
         if(!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state))return;
         try{reads.execute(()->{
             try{
@@ -4399,12 +4546,12 @@ public final class ControlCognitionActivity extends Activity {
                 android.graphics.Bitmap previewImage=image;
                 ui.post(()->{
                     if(!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state))return;
-                    showGeneratedFile(file,original,source,previewImage,owner,sheet);
+                    showGeneratedFile(file,entries,original,source,previewImage,owner,sheet);
                 });
             }catch(Exception invalid){ui.post(()->{if(alive&&started)showNotice("Generated file bytes do not match the retained result.");});}
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){showNotice("Generated file review unavailable.");}
     }
-    private void showGeneratedFile(GeneratedWorkFiles.Entry file,byte[] original,String source,android.graphics.Bitmap image,WorkOwner owner,WorkEvidence sheet){
+    private void showGeneratedFile(GeneratedWorkFiles.Entry file,java.util.List<GeneratedWorkFiles.Entry> entries,byte[] original,String source,android.graphics.Bitmap image,WorkOwner owner,WorkEvidence sheet){
         if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
         LinearLayout content=form();
         content.addView(text(file.path(),16,DesignSystem.TEXT,true));gap(content,8);
@@ -4412,7 +4559,7 @@ public final class ControlCognitionActivity extends Activity {
         metadata.setTextIsSelectable(true);content.addView(metadata);
         gap(content,10);content.addView(button("Export exact file",()->exportGeneratedFile(file,original,owner,sheet)));
         if(source!=null){
-            if("text/html".equals(file.mime())){gap(content,8);content.addView(button("Static HTML preview",()->showGeneratedHtml(file,source,owner,sheet)));}
+            if("text/html".equals(file.mime())){gap(content,8);content.addView(button("Static page preview",()->showGeneratedHtml(file,entries,owner,sheet)));}
             gap(content,12);
             TextView position=text("",12,DesignSystem.MUTED,false);content.addView(position);
             TextView page=text("",14,DesignSystem.TEXT,false);page.setTypeface(android.graphics.Typeface.MONOSPACE);page.setTextIsSelectable(true);content.addView(page);
@@ -4440,22 +4587,63 @@ public final class ControlCognitionActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.addView(content);
         track(new AlertDialog.Builder(this).setTitle("Generated file").setView(scroll).setPositiveButton("Close",null).create(),sheet);
     }
-    private void showGeneratedHtml(GeneratedWorkFiles.Entry file,String source,WorkOwner owner,WorkEvidence sheet){
-        if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+    private boolean staticPagePreparing;
+    private AlertDialog staticPageDialog;
+    private void showGeneratedHtml(GeneratedWorkFiles.Entry file,java.util.List<GeneratedWorkFiles.Entry> entries,WorkOwner owner,WorkEvidence sheet){
+        if(!alive||!started||staticPagePreparing||staticPageDialog!=null||!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+        staticPagePreparing=true;
+        try{reads.execute(()->{
+            GeneratedStaticPageBundle bundle=null;
+            try{bundle=GeneratedStaticPageBundle.prepare(file,entries,ProjectSourceText.availableHeap()/12L,()->Thread.currentThread().isInterrupted());}
+            catch(Exception|OutOfMemoryError unavailable){/* fail closed; source and exact ZIP remain available */}
+            final GeneratedStaticPageBundle admitted=bundle;
+            ui.post(()->{staticPagePreparing=false;if(admitted==null){if(alive&&started)showNotice("The exact manifest-local static preview is unavailable. Source export is unchanged.");return;}
+                if(!alive||!started||staticPageDialog!=null||!owner.current(state)||!evidenceDialogs.containsValue(sheet)){admitted.close();return;}
+                openVerifiedGeneratedPage(file,admitted,owner,sheet);
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException unavailable){staticPagePreparing=false;showNotice("Static page preview unavailable.");}
+    }
+    private void openVerifiedGeneratedPage(GeneratedWorkFiles.Entry file,GeneratedStaticPageBundle bundle,WorkOwner owner,WorkEvidence sheet){
+        WorkEvidence previewScope=sheet.withExactPreview(owner.exactResultDigest());
+        if(!owner.current(state)||!previewScope.current(state,state)){bundle.close();return;}
         android.webkit.WebView preview=new android.webkit.WebView(this);
         android.webkit.WebSettings settings=preview.getSettings();
         settings.setJavaScriptEnabled(false);settings.setJavaScriptCanOpenWindowsAutomatically(false);settings.setSupportMultipleWindows(false);
-        settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setDomStorageEnabled(false);settings.setBlockNetworkLoads(true);
-        settings.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setAllowFileAccessFromFileURLs(false);settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setDomStorageEnabled(false);settings.setDatabaseEnabled(false);settings.setGeolocationEnabled(false);settings.setBlockNetworkLoads(true);
+        settings.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setCacheMode(android.webkit.WebSettings.LOAD_NO_CACHE);
+        settings.setMediaPlaybackRequiresUserGesture(true);settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
+        java.util.concurrent.atomic.AtomicBoolean live=new java.util.concurrent.atomic.AtomicBoolean(true),failed=new java.util.concurrent.atomic.AtomicBoolean();
+        LinearLayout content=form();TextView status=text("Opening the exact selected page and verified manifest-local resources…",13,DesignSystem.MUTED,false);content.addView(status);
+        content.addView(text("Static rendering only. Scripts, interactive behavior, external resources, navigation, local file access and downloads are disabled. Original files are unchanged.",12,DesignSystem.MUTED,false));
+        if(bundle.skipped()>0)content.addView(text(bundle.skipped()+" local stylesheet/raster resource(s) could not be admitted within this preview's format or resource scope. Layout may be partial.",12,DesignSystem.WARNING,false));
         preview.setWebViewClient(new android.webkit.WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView view,android.webkit.WebResourceRequest request){return true;}
             @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView view,String url){return true;}
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(android.webkit.WebView view,android.webkit.WebResourceRequest request){
+                GeneratedStaticPageBundle.Asset asset=live.get()?bundle.request(request.getUrl().toString(),request.getMethod(),request.isForMainFrame()):null;
+                if(asset==null)return new android.webkit.WebResourceResponse("text/plain","UTF-8",403,"Blocked",java.util.Map.of("Cache-Control","no-store"),new java.io.ByteArrayInputStream(new byte[0]));
+                java.util.Map<String,String> headers=new java.util.HashMap<>();headers.put("Cache-Control","no-store");headers.put("X-Content-Type-Options","nosniff");headers.put("Content-Security-Policy",GeneratedStaticPageBundle.STATIC_CSP);
+                return new android.webkit.WebResourceResponse(asset.mime(),asset.mime().startsWith("text/")?"UTF-8":null,200,"OK",headers,asset.input());
+            }
+            @Override public void onPageFinished(android.webkit.WebView view,String url){if(live.get()&&!failed.get()&&bundle.pageUrl().equals(url))status.setText(bundle.mainReturned()?"Static document loaded · "+bundle.returnedCompanions()+" verified local resource(s) returned; "+bundle.deniedRequests()+" other request(s) denied. No interactive or quality acceptance.":"The local exact page response was not established. Source export is unchanged.");}
+            @Override public void onReceivedError(android.webkit.WebView view,android.webkit.WebResourceRequest request,android.webkit.WebResourceError error){if(live.get()&&request.isForMainFrame()){failed.set(true);status.setText("Static preview could not load the exact local page. Original source remains available.");}}
+            @Override public void onReceivedHttpError(android.webkit.WebView view,android.webkit.WebResourceRequest request,android.webkit.WebResourceResponse response){if(live.get()&&request.isForMainFrame()){failed.set(true);status.setText("Exact static page response was refused. Original source remains available.");}}
         });
-        LinearLayout content=form();content.addView(text("Static local rendering · scripts, interaction, links and network disabled.",13,DesignSystem.MUTED,false));
-        content.addView(preview,new LinearLayout.LayoutParams(-1,dp(360)));
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(file.filename()).setView(content).setPositiveButton("Close",null).create();
-        evidenceDialogs.put(dialog,sheet);dialog.setOnDismissListener(d->{evidenceDialogs.remove(dialog);preview.stopLoading();preview.destroy();});
-        dialog.show();preview.loadDataWithBaseURL(null,source,"text/html","UTF-8",null);
+        preview.setWebChromeClient(new android.webkit.WebChromeClient(){
+            @Override public void onPermissionRequest(android.webkit.PermissionRequest request){request.deny();}
+            @Override public void onGeolocationPermissionsShowPrompt(String origin,android.webkit.GeolocationPermissions.Callback callback){callback.invoke(origin,false,false);}
+            @Override public boolean onShowFileChooser(android.webkit.WebView view,android.webkit.ValueCallback<Uri[]> callback,FileChooserParams parameters){callback.onReceiveValue(null);return true;}
+            @Override public boolean onJsAlert(android.webkit.WebView view,String url,String message,android.webkit.JsResult result){result.cancel();return true;}
+            @Override public boolean onJsConfirm(android.webkit.WebView view,String url,String message,android.webkit.JsResult result){result.cancel();return true;}
+        });
+        preview.setDownloadListener((u,a,d,m,l)->{if(live.get())status.setText("Preview downloads are disabled. Export the exact original generated files instead.");});
+        content.addView(preview,new LinearLayout.LayoutParams(-1,Math.max(dp(240),(int)(getResources().getDisplayMetrics().heightPixels*.60))));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(file.filename()+" · static preview").setView(content).setPositiveButton("Close",null).create();
+        staticPageDialog=dialog;evidenceDialogs.put(dialog,previewScope);dialog.setOnDismissListener(d->{
+            evidenceDialogs.remove(dialog);if(staticPageDialog==dialog)staticPageDialog=null;live.set(false);preview.stopLoading();preview.destroy();bundle.close();
+        });
+        try{dialog.show();preview.loadUrl(bundle.pageUrl());}catch(RuntimeException unavailable){if(dialog.isShowing())dialog.dismiss();else{evidenceDialogs.remove(dialog);staticPageDialog=null;live.set(false);preview.destroy();bundle.close();}showNotice("Static preview could not open.");}
     }
     private void exportGeneratedFile(GeneratedWorkFiles.Entry file,byte[] original,WorkOwner owner,WorkEvidence sheet){
         if(pendingExport!=null){toast("Finish the current export first.");return;}
@@ -5453,7 +5641,7 @@ public final class ControlCognitionActivity extends Activity {
             if(!staged.write(runtime::snapshot,active,()->{
                 if(staged.privateWorkbook())runtime.verifyPrivateWorkbookOrigin(staged.owner().id(),staged.owner().exactResultDigest());
                 if(capsule){runtime.verifyPrivatePortableSkillOrigin(staged.owner().id(),staged.owner().exactResultDigest(),staged.privateCapsuleSha256());if(!staged.privateCapsuleSha256().equals(digest))throw new SecurityException("The exact portable capsule bytes changed before saving");}
-                if(preview&&!staged.localPreviewSha256().equals(digest))throw new SecurityException("Actual local renderer output changed before saving");
+                if(preview&&!staged.localPreviewSha256().equals(digest))throw new SecurityException("Actual local derived artifact changed before saving");
                 if(!active.getAsBoolean()||staged.owner()!=null&&(capsule||preview||staged.privateWorkbook())&&!staged.owner().exportCurrent(runtime.snapshot()))
                     throw new SecurityException("Original reviewed source changed before saving");
                 opened[0]=true;return getContentResolver().openOutputStream(uri,"wt");
@@ -5472,7 +5660,7 @@ public final class ControlCognitionActivity extends Activity {
             throw unavailable;
         }finally{staged.wipePrivateCapsule();}},result->{
             if(!result.optBoolean("verified")){showNotice(result.optString("notice","The destination accepted a write, but exact bytes remain unverified."));return;}
-            toast(capsule?"Saved and reopened exact portable skill ("+staged.bytes().length+" bytes).":preview?"Actual local visual output saved and reopened with exact bytes; quality unqualified.":"Saved and reopened "+staged.bytes().length+" exact bytes.");
+            toast(capsule?"Saved and reopened exact portable skill ("+staged.bytes().length+" bytes).":preview?"Actual local derived output saved and reopened with exact bytes; quality unqualified.":"Saved and reopened "+staged.bytes().length+" exact bytes.");
         });
     }
     // Picker suggestion only. Distinguish same-title reports without looking up source names or IDs.

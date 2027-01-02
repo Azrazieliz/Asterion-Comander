@@ -124,6 +124,12 @@ class InputState:
     def release_button(self,button):
         self._button(button,True);self._confirm_release(lambda:self.button_held(button))
 
+    def position(self):
+        from .windows_cursor_frame import sample
+        observed=sample()
+        if observed is None:raise RuntimeError("Actual visible Windows pointer unavailable")
+        return observed[:2]
+
     def move(self,x,y):
         self._new_effect()
         if not self.set_cursor(x,y):raise InputNotAdmitted("Windows cursor move not admitted")
@@ -138,7 +144,7 @@ class InputState:
 
 
 def dispatch_bound(pg, action, *, x=0,y=0,to_x=0,to_y=0,seconds=.4,amount=0,
-                   positioned_scroll=False,keys=(),authorized,state=None,pause=time.sleep,clock=time.monotonic):
+                   positioned_scroll=False,keys=(),authorized,state=None,pause=time.sleep,clock=time.monotonic,expected_position=None):
     """Use the admitted exact display/owner lane. Caller validates geometry.
 
     The state adapter is injected only in inert host fixtures. No input event
@@ -148,8 +154,12 @@ def dispatch_bound(pg, action, *, x=0,y=0,to_x=0,to_y=0,seconds=.4,amount=0,
 
     def check():authorized()
 
-    def move(px,py):
-        check();state.move(px,py)
+    def require_position(position):
+        if position is not None and state.position()!=position:
+            raise RuntimeError("Original Windows pointer moved before dispatch")
+
+    def move(px,py,origin=None):
+        check();require_position(origin);state.move(px,py)
 
     def drag_path():
         if seconds<=0:move(to_x,to_y);return
@@ -158,9 +168,9 @@ def dispatch_bound(pg, action, *, x=0,y=0,to_x=0,to_y=0,seconds=.4,amount=0,
             pause(max(0.0,started+seconds*i/steps-clock()))
             move(round(x+(to_x-x)*i/steps),round(y+(to_y-y)*i/steps))
 
-    def with_button(button,body):
+    def with_button(button,body,position=None):
         if state.button_held(button):raise RuntimeError("Windows mouse button already held by owner")
-        check();owned=True
+        check();require_position(position);owned=True
         try:
             try:state.press_button(button)
             except InputNotAdmitted:owned=False;raise
@@ -168,6 +178,8 @@ def dispatch_bound(pg, action, *, x=0,y=0,to_x=0,to_y=0,seconds=.4,amount=0,
         finally:
             if owned:state.release_button(button)
 
+    if expected_position is not None and action not in ("move","click"):
+        raise ValueError("Precision pointer action unavailable")
     if action in ("press","hotkey"):
         plan=state.plan_keys(keys)
         if state.foreign_modifier_held(()) or any(state.key_held(key) for key in plan):
@@ -190,17 +202,20 @@ def dispatch_bound(pg, action, *, x=0,y=0,to_x=0,to_y=0,seconds=.4,amount=0,
                     # failed. Never call down again.
                     if failure is None:failure=exc
             if failure is not None:raise failure
-    elif action=="move":move(x,y)
+    elif action=="move":move(x,y,expected_position)
     elif action=="scroll":
         if positioned_scroll:move(x,y)
         check();state.scroll(amount)
     elif action in ("click","right_click","double_click","drag"):
         button="right" if action=="right_click" else "left"
         if state.button_held(button):raise RuntimeError("Windows mouse button already held by owner")
-        move(x,y)
+        if expected_position is None:move(x,y)
+        elif (x,y)!=expected_position:raise ValueError("Precision click cannot reposition the observed cursor")
         if action=="drag":with_button(button,drag_path)
         else:
-            with_button(button,lambda:pause(.01))
+            # The owner tapped the already observed pointer; never move it
+            # back to an old coordinate immediately before pressing.
+            with_button(button,lambda:pause(.01),expected_position)
             if action=="double_click":
                 pause(.055);with_button(button,lambda:pause(.01))
     else:raise ValueError("Unsupported frame-bound physical sequence")

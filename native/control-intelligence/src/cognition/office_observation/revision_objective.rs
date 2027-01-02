@@ -37,6 +37,7 @@ fn presentation(model:&Value,objective:&str)->Result<(Value,Value),String>{
  if candidates.len()!=1{return Err(format!("The objective matched {} exact editable text shapes; identify one original shape.",candidates.len()));}Ok(candidates.remove(0))
 }
 pub(super) fn plan(q:&Value,model:&Value)->Result<Value,String>{
+ if let Some(selected)=q.get("explicitStructuredEdits"){let rows=selected.as_array().ok_or("E_TYPE: exact owner selected structured edits")?;return super::structured_revision::explicit_plan(q,model,rows);}
  let objective=q["objective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_TYPE: original owner Office revision objective")?;
  let clauses=objective.split(';').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>();if clauses.is_empty()||clauses.len()>64{return Err("E_RESOURCE: original revision objectives count".into());}
  let mut edits=vec![];let mut witnesses=vec![];let mut failures=vec![];let mut seen=BTreeSet::new();

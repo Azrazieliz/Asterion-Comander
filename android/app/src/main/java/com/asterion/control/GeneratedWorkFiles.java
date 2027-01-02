@@ -74,6 +74,8 @@ final class GeneratedWorkFiles {
         if(declared.matches("[A-Za-z0-9.+_-]+/[A-Za-z0-9.+_-]+"))return declared.toLowerCase(Locale.ROOT);
         String lower=path.toLowerCase(Locale.ROOT);
         if(lower.endsWith(".html")||lower.endsWith(".htm"))return "text/html";
+        if(lower.endsWith(".css"))return "text/css";
+        if(lower.endsWith(".gif"))return "image/gif";
         if(lower.endsWith(".svg"))return "image/svg+xml";
         if(lower.endsWith(".png"))return "image/png";
         if(lower.endsWith(".jpg")||lower.endsWith(".jpeg"))return "image/jpeg";

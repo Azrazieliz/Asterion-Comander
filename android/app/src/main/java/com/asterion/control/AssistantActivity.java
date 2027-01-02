@@ -814,11 +814,13 @@ public final class AssistantActivity extends Activity {
                                 AssistantRetainedGeneratedSource.current(m.retainedGeneratedSource,c,c.messages.get(index-1),m)){
                             AssistantConversation.Message original=c.messages.get(index-1);
                             turn.addView(control("Review saved generated source",()->chooseChatGeneratedSource(c,original,m)));
+                            if(m.nativeWholeProjectProposal!=null){String notice=m.nativeWholeProjectProposal.optString("generatedSourceReviewNotice","");if(!notice.isBlank())turn.addView(label(notice,12,muted,false));}
                         }else if(index>0&&m.retainedGeneratedSource==null&&m.nativeWholeProjectProposal!=null&&("completed".equals(m.state)||"unresolved".equals(m.state))&&"user".equals(c.messages.get(index-1).role)){
                             AssistantConversation.Message original=c.messages.get(index-1);
                             try{String pin=NexusLibraryProtocol.hash(original.text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                                 if(pin.equals(m.nativeWholeProjectProposal.optString("originalObjectiveSha256"))||NexusLibraryProtocol.hash(original.text.strip().getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(m.nativeWholeProjectProposal.optString("originalObjectiveSha256")))
                                     {JSONArray alternatives=m.nativeWholeProjectProposal.optJSONArray("reviewedGeneratedSourceAlternatives");JSONObject learned=m.nativeWholeProjectProposal.optJSONObject("reviewedLearnedSourceArtifact");
+                                     String notice=m.nativeWholeProjectProposal.optString("generatedSourceReviewNotice","");if(!notice.isBlank())turn.addView(label(notice,12,muted,false));
                                      if(alternatives!=null&&alternatives.length()>0)turn.addView(control("Review generated source",()->chooseChatGeneratedSource(c,original,m)));
                                      else if(learned==null)turn.addView(control("Develop original software",()->developOriginalProject(c,original)));
                                      else turn.addView(control("Continue exact generated source",()->reviewLearnedSourceArtifact(c,original,m,learned)));}
@@ -984,9 +986,31 @@ public final class AssistantActivity extends Activity {
     }
     private void notice(String value){updateStatus(value);}
     private boolean idle(){if(session.busy()){notice("Finish or stop the active response or receipt check first.");return false;}return true;}
+    /** The top-level New conversation action shares the exact visible project.
+     * The history drawer remains the explicit way to choose another project. */
     private void newConversation(){
+        AssistantConversation owner=session.conversation;
+        if(owner.privateWindows()){if(idle())session.closePrivateWindowsView(owner);return;}
+        newConversation(AssistantHistoryScope.validProject(owner.project)?AssistantHistoryScope.exact(owner.project):AssistantHistoryScope.all(),owner.review());
+    }
+    private void newConversation(AssistantHistoryScope scope,AssistantConversation.Review current){
         if(session.conversation.privateWindows()){if(idle())session.closePrivateWindowsView(session.conversation);return;}
-        confirmDraftChange(()->{if(preserveBeforeSwitch())showConversation(new AssistantConversation());});
+        if(!managementCurrent(current))return;
+        String selected=scope.newProject();
+        if(!AssistantHistoryScope.validProject(selected))return;
+        // A project is chosen before the first turn. Do not copy any existing
+        // conversation, attachment, reviewed source, draft or permission.
+        confirmDraftChange(()->{
+            if(!managementCurrent(current)||!preserveBeforeSwitch())return;
+            AssistantConversation fresh=new AssistantConversation();fresh.project=selected;
+            // General's original empty conversation remains transient. For a
+            // named project, commit its empty scoped record before presenting
+            // it as recoverable. History-off remains purely in-memory.
+            if(!"General".equals(selected)&&ControlAssistantPreferences.saveHistory(this))try{
+                ControlAssistantMemory.saveConversation(this,fresh);
+            }catch(Exception failure){notice("The project conversation could not be saved. Kept the current conversation.");return;}
+            showConversation(fresh);
+        });
     }
     private boolean managementCurrent(AssistantConversation.Review review){
         if(!alive||!idle())return false;
@@ -1164,10 +1188,10 @@ public final class AssistantActivity extends Activity {
     }
     private void history(){
         if(session.conversation.privateWindows()){if(idle())session.closePrivateWindowsView(session.conversation);return;}
-        historyPage("",null,java.util.List.of());
+        historyPage("",null,java.util.List.of(),AssistantHistoryScope.initial(session.conversation.project));
     }
     private void historyPage(String query,ControlAssistantMemory.HistoryCursor after,
-                             java.util.List<ControlAssistantMemory.HistoryCursor> previous){
+                             java.util.List<ControlAssistantMemory.HistoryCursor> previous,AssistantHistoryScope scope){
         if(!idle())return;
         AssistantConversation original=session.conversation;
         boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
@@ -1182,7 +1206,33 @@ public final class AssistantActivity extends Activity {
         });
         LinearLayout top=DesignSystem.horizontal(this);TextView heading=label("Conversations",23,text,true);
         top.addView(heading,new LinearLayout.LayoutParams(0,-2,1));top.addView(control("Close",drawer::dismiss));shell.addView(top);
-        TextView create=control("+ New conversation",()->{drawer.dismiss();newConversation();});create.setTextColor(accent);shell.addView(create);
+        AssistantConversation.Review viewOwner=original.review();
+        java.util.LinkedHashSet<String> visibleProjects=new java.util.LinkedHashSet<>();
+        TextView projectScope=control("Project: "+scope.label()+"  ▾",()->{
+            if(!managementCurrent(viewOwner)||!drawer.isShowing())return;
+            java.util.LinkedHashSet<String> options=new java.util.LinkedHashSet<>();
+            if(AssistantHistoryScope.validProject(original.project))options.add(original.project);
+            if(scope.exact())options.add(scope.project());options.addAll(visibleProjects);
+            java.util.ArrayList<String> projects=new java.util.ArrayList<>(options);
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();labels.add("All saved projects");for(String name:projects)labels.add("Project · "+name);labels.add("Another project…");
+            java.util.function.Consumer<AssistantHistoryScope> open=nextScope->{
+                if(!managementCurrent(viewOwner)||!drawer.isShowing())return;
+                drawer.dismiss();historyPage(query,null,java.util.List.of(),nextScope);
+            };
+            new AlertDialog.Builder(this).setTitle("Conversation project").setItems(labels.toArray(String[]::new),(d,index)->{
+                if(!managementCurrent(viewOwner)||!drawer.isShowing())return;
+                if(index==0)open.accept(AssistantHistoryScope.all());
+                else if(index<=projects.size())open.accept(AssistantHistoryScope.exact(projects.get(index-1)));
+                else input("Exact project name",scope.exact()?scope.project():original.project,value->{
+                    if(!AssistantHistoryScope.validProject(value)){notice("Use a project name of up to 80 letters, numbers, spaces or . _ -");return;}
+                    open.accept(AssistantHistoryScope.exact(value));
+                });
+            }).setNegativeButton("Cancel",null).show();
+        });
+        projectScope.setSingleLine(true);projectScope.setEllipsize(android.text.TextUtils.TruncateAt.END);shell.addView(projectScope);
+        TextView create=control(scope.exact()?"+ New conversation in "+scope.project():"+ New conversation in General",()->{
+            if(!managementCurrent(viewOwner))return;drawer.dismiss();newConversation(scope,viewOwner);
+        });create.setTextColor(accent);create.setMaxLines(2);create.setEllipsize(android.text.TextUtils.TruncateAt.END);shell.addView(create);
         LinearLayout searchRow=DesignSystem.horizontal(this);
         EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(14);search.setTextColor(text);search.setHintTextColor(muted);search.setHint("Search titles and projects");
         search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
@@ -1191,7 +1241,7 @@ public final class AssistantActivity extends Activity {
         searchRow.addView(search,new LinearLayout.LayoutParams(0,-2,1));
         Runnable submitSearch=()->{
             String term=search.getText().toString().strip();
-            drawer.dismiss();historyPage(term,null,java.util.List.of());
+            drawer.dismiss();historyPage(term,null,java.util.List.of(),scope);
         };
         searchRow.addView(control("Search",submitSearch));
         search.setOnEditorActionListener((view,action,event)->{
@@ -1206,13 +1256,13 @@ public final class AssistantActivity extends Activity {
         TextView prev=control("Previous",()->{
             if(previous.isEmpty())return;
             int last=previous.size()-1;
-            drawer.dismiss();historyPage(query,previous.get(last),previous.subList(0,last));
+            drawer.dismiss();historyPage(query,previous.get(last),previous.subList(0,last),scope);
         });
         TextView next=control("Older",()->{
             if(nextCursor[0]==null)return;
             java.util.ArrayList<ControlAssistantMemory.HistoryCursor> visited=new java.util.ArrayList<>(previous);
             visited.add(after);drawer.dismiss();historyPage(query,nextCursor[0],
-                java.util.Collections.unmodifiableList(visited));
+                java.util.Collections.unmodifiableList(visited),scope);
         });
         prev.setEnabled(!previous.isEmpty());next.setEnabled(false);bottom.addView(prev,new LinearLayout.LayoutParams(0,-2,1));bottom.addView(next,new LinearLayout.LayoutParams(0,-2,1));shell.addView(bottom);
         shell.addView(control("Manage current conversation",()->{
@@ -1232,7 +1282,7 @@ public final class AssistantActivity extends Activity {
         shell.requestApplyInsets();
         java.util.concurrent.Future<?> historyLoad=session.work.submit(()->{
             try{
-                ControlAssistantMemory.HistoryPage matches=ControlAssistantMemory.searchHistory(this,query,after);
+                ControlAssistantMemory.HistoryPage matches=ControlAssistantMemory.searchHistory(this,query,after,scope);
                 runOnUiThread(()->{
                     if(!alive||session.busy()||session.conversation!=original||!drawer.isShowing())return;
                     JSONArray list=matches.rows();
@@ -1241,6 +1291,8 @@ public final class AssistantActivity extends Activity {
                     for(int i=0;i<list.length();i++){
                         JSONObject item=list.optJSONObject(i);if(item==null)continue;
                         String id=item.optString("id"),name=item.optString("title"),category=item.optString("project");
+                        if(!scope.includes(category))continue;
+                        if(AssistantHistoryScope.validProject(category))visibleProjects.add(category);
                         long updated=item.optLong("updated_ms");
                         String description=category+(updated>0?" · "+dates.format(new java.util.Date(updated)):"")+
                             (item.optBoolean("has_draft")?" · Draft":"");
@@ -1253,13 +1305,14 @@ public final class AssistantActivity extends Activity {
                             drawer.dismiss();if(id.equals(original.id)||!idle())return;
                             session.work.execute(()->{
                                 try{AssistantConversation selected=ControlAssistantMemory.loadConversation(this,id);
-                                    runOnUiThread(()->{if(!alive||session.busy()||session.conversation!=original)return;confirmDraftChange(()->{if(session.conversation==original&&preserveBeforeSwitch())showConversation(selected);});});
+                                    if(!id.equals(selected.id)||!category.equals(selected.project)||!scope.includes(selected.project))throw new SecurityException("conversation_project_changed");
+                                    runOnUiThread(()->{if(!alive||session.busy()||!viewOwner.matches(session.conversation))return;confirmDraftChange(()->{if(managementCurrent(viewOwner)&&preserveBeforeSwitch())showConversation(selected);});});
                                 }catch(Exception failure){runOnUiThread(()->notice("This encrypted conversation could not be opened."));}
                             });
                         });listView.addView(row,new LinearLayout.LayoutParams(-1,-2));
                     }
                     String summary=list.length()==0?(nextCursor[0]!=null?"No matches here. Older conversations are available.":
-                        after==null&&query.isEmpty()&&matches.unreadable()==0?"No saved conversations":"No further readable matching conversations"):
+                        after==null&&query.isEmpty()&&matches.unreadable()==0?(scope.exact()?"No saved conversations in this project. Start one above.":"No saved conversations"):"No further readable matching conversations"):
                         list.length()+(query.isEmpty()?" conversations":" matches")+(nextCursor[0]!=null?" · Older available":"");
                     if(matches.unreadable()>0)summary+=" · Unreadable: "+matches.unreadable();
                     result.setText(summary);
@@ -3054,7 +3107,9 @@ public final class AssistantActivity extends Activity {
                 if(!alive||!idle()||!review.matches(session.conversation))return;
                 if(reply.retainedGeneratedSource!=null&&AssistantRetainedGeneratedSource.current(reply.retainedGeneratedSource,owner,original,reply))
                     reply.nativeWholeProjectProposal=exactProposal;
-                if(ready.isEmpty()){notice("Original generated source alternatives unavailable.");return;}
+                String unavailable=exactProposal==null?"":exactProposal.optString("generatedSourceReviewNotice","");
+                if(ready.isEmpty()){notice(unavailable.isBlank()?"Original generated source alternatives unavailable.":unavailable);return;}
+                if(!unavailable.isBlank())notice(unavailable);
                 String[] labels=ready.stream().map(ControlGeneratedSourcePortfolio.Choice::label).toArray(String[]::new);
                 new AlertDialog.Builder(this).setTitle("Choose the exact generated source").setItems(labels,(d,i)->{
                     if(idle()&&review.matches(session.conversation)&&i>=0&&i<ready.size())reviewChatGeneratedSource(owner,original,reply,ready.get(i),review);

@@ -24,6 +24,7 @@ mod source_live_lexical_lattice;
 mod source_multilingual_recovery;
 pub mod temporal_evidence;
 pub mod temporal_confidence;
+pub mod resource_admission;
 pub mod temporal_artifact;
 pub mod temporal_admission;
 pub mod offline_corpus;

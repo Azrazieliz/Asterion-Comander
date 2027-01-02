@@ -2,7 +2,7 @@
 //! inference, acceptance authority or historical /1 artifact reinterpretation.
 use super::{input::{AudioFrame,InputConfig,PcmStream},recognition::{SpectralConfig,SpectralFrontend},
     prefix_beam::{PrefixBeam,Observation},sequence::{self,Evidence,Recording},scorer,
-    source_profile::{self,Profile},temporal_evidence::{TemporalEvidence,TemporalRecording},temporal_confidence::{Gate,Features}};
+    source_profile::{self,Profile},temporal_evidence::{TemporalEvidence,TemporalRecording},temporal_confidence::{Gate,Features},resource_admission as resources};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet,VecDeque};
@@ -76,7 +76,7 @@ pub struct Spec {
 }
 impl Spec{
     pub fn validate(&self)->Result<(),String>{
-        if !CANDIDATE_LANGUAGES.contains(&self.language.as_str())||!(16..=128).contains(&self.hidden)||self.seed==0
+        if !CANDIDATE_LANGUAGES.contains(&self.language.as_str())||self.hidden<16||self.seed==0
             ||!(2..=96).contains(&self.vocabulary.len())||!self.vocabulary[0].is_empty()
             ||self.vocabulary.iter().skip(1).any(|s|s.chars().count()!=1||s.chars().any(char::is_control))
             ||self.vocabulary.iter().collect::<BTreeSet<_>>().len()!=self.vocabulary.len()
@@ -85,7 +85,7 @@ impl Spec{
             return Err("E_CTC_PROFILE: bounded native temporal profile, unique Unicode inventory and explicit decoder required".into());
         }
         if (!self.encoder_profile.phonetic()&&!self.lexical_prior.is_empty())||(self.encoder_profile.phonetic()&&(self.language!="en"||self.lexical_prior.len()>16384||self.lexical_prior.iter().any(|(w,n)|w.is_empty()||w.len()>128||w.chars().any(char::is_control)||*n==0))){return Err("E_CTC_LEXICON: bounded source-derived lexical prior required".into());}
-        if let Some(gate)=&self.confidence_gate{gate.validate()?;}Ok(())
+        if let Some(gate)=&self.confidence_gate{gate.validate()?;}Layout::checked(self)?;Ok(())
     }
 }
 /// Separate observed sample clock and computational analysis window.
@@ -124,10 +124,20 @@ impl Frontend{
 #[derive(Clone,Copy)]
 struct Layout{h:usize,c:usize,input:usize,rec:usize,bias:usize,gate:usize,gate_input:Option<usize>,out:usize,out_bias:usize,n:usize}
 impl Layout{
-    fn new(s:&Spec)->Self{let h=s.hidden;let c=s.vocabulary.len();let input=s.encoder_profile.input_dim();let rec=h*input;let bias=rec+h*h;let gate=bias+h;
-        let gate_input=if !s.encoder_profile.is_static(){Some(gate+h)}else{None};
-        let out=gate+h+if gate_input.is_some(){h*input}else{0};
-        let out_bias=out+c*h;let n=out_bias+c;Self{h,c,input,rec,bias,gate,gate_input,out,out_bias,n}}
+    fn checked(s:&Spec)->Result<Self,String>{
+        let h=s.hidden;let c=s.vocabulary.len();let input=s.encoder_profile.input_dim();
+        let err=||"E_RESOURCE: acoustic model dimensions overflow".to_owned();
+        let rec=h.checked_mul(input).ok_or_else(err)?;
+        let bias=rec.checked_add(h.checked_mul(h).ok_or_else(err)?).ok_or_else(err)?;
+        let gate=bias.checked_add(h).ok_or_else(err)?;let after_gate=gate.checked_add(h).ok_or_else(err)?;
+        let gate_input=(!s.encoder_profile.is_static()).then_some(after_gate);
+        let out=after_gate.checked_add(if gate_input.is_some(){rec}else{0}).ok_or_else(err)?;
+        let out_bias=out.checked_add(c.checked_mul(h).ok_or_else(err)?).ok_or_else(err)?;
+        let n=out_bias.checked_add(c).ok_or_else(err)?;resources::bytes(n,1)?;
+        Ok(Self{h,c,input,rec,bias,gate,gate_input,out,out_bias,n})
+    }
+    fn new(s:&Spec)->Self{Self::checked(s).expect("validated native acoustic dimensions")}
+
 }
 #[derive(Clone)]
 pub struct Model{pub spec:Spec,pub evidence_sha256:String,pub training_updates:u64,weights:Vec<f64>}
@@ -138,7 +148,7 @@ impl Model{
         spec.validate()?;if spec.confidence_gate.is_some(){return Err("E_CTC_CALIBRATION: new fitting models cannot inherit a gate".into());}let l=Layout::new(&spec);
         let mut seed=spec.seed;
         let mut random=||{seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;(seed>>11)as f64/((1u64<<53)as f64)*2.0-1.0};
-        let mut weights=vec![0.0;l.n];
+        let mut weights=resources::zeros(l.n,"model parameters")?;
         let input_scale=(6.0/(l.input+l.h)as f64).sqrt();
         for w in &mut weights[..l.rec]{*w=random()*input_scale;}
         // Low-norm dense recurrent coupling, plus bounded learned persistence.
@@ -151,9 +161,10 @@ impl Model{
         let m=Self{spec,evidence_sha256,training_updates,weights};m.validate()?;Ok(m)
     }
     pub fn parameters(&self)->&[f64]{&self.weights}
+    pub fn parameter_count(spec:&Spec)->Result<usize,String>{spec.validate()?;Ok(Layout::checked(spec)?.n)}
     pub fn with_gate(&self,gate:Gate,base_pin:&str)->Result<Self,String>{
         if self.training_updates==0||self.spec.confidence_gate.is_some()||gate.base_artifact_sha256!=base_pin{return Err("E_CTC_CALIBRATION: exact fitted uncalibrated base required".into());}
-        gate.validate()?;let mut spec=self.spec.clone();spec.confidence_gate=Some(gate);
+        gate.validate()?;resources::require(resources::bytes(self.weights.len(),2)?,"calibrated model coexistence")?;let mut spec=self.spec.clone();spec.confidence_gate=Some(gate);
         Self::from_parameters(spec,self.evidence_sha256.clone(),self.training_updates,self.weights.clone())
     }
     pub fn validate(&self)->Result<(),String>{
@@ -324,9 +335,9 @@ pub struct Trainer{
 }
 impl Trainer{
     pub fn new(spec:Spec,plan_sha256:String,exclusions_sha256:String)->Result<Self,String>{
-        let model=Model::new(spec)?;
         if !hash(&plan_sha256)||!hash(&exclusions_sha256){return Err("E_CTC_EVIDENCE: exact training plan and evaluator exclusions required".into());}
-        let n=model.weights.len();let c=model.spec.vocabulary.len();let mut t=Self{model,evidence:BTreeMap::new(),updates:0,visits:0,plan_sha256,exclusions_sha256,first:vec![0.0;n],second:vec![0.0;n],output_birth:vec![0;c],plan_start_updates:0,plan_start_visits:0};
+        let n=Model::parameter_count(&spec)?;resources::require_checkpoint(n)?;resources::require(resources::bytes(n,3)?,"model and Adam moments")?;
+        let model=Model::new(spec)?;let c=model.spec.vocabulary.len();let first=resources::zeros(n,"first optimizer moment")?;let second=resources::zeros(n,"second optimizer moment")?;let mut t=Self{model,evidence:BTreeMap::new(),updates:0,visits:0,plan_sha256,exclusions_sha256,first,second,output_birth:vec![0;c],plan_start_updates:0,plan_start_visits:0};
         t.model.evidence_sha256=digest(&t.evidence)?;Ok(t)
     }
     pub fn moments(&self)->(&[f64],&[f64]){(&self.first,&self.second)}
@@ -362,7 +373,8 @@ impl Trainer{
             if i==0&&j!=0{return Err("E_CTC_MIGRATION: blank identity changed".into());}
             retained.insert(j);mapping.push((i,j));
         }
-        let mut weights=vec![0.0;new.n];let mut first=vec![0.0;new.n];let mut second=vec![0.0;new.n];
+        resources::require_checkpoint(new.n)?;resources::require(resources::bytes(old.n.checked_add(new.n).ok_or("E_RESOURCE: acoustic migration extent")?,3)?,"retained and expanded optimizer state")?;
+        let mut weights=resources::zeros(new.n,"expanded model")?;let mut first=resources::zeros(new.n,"expanded first moment")?;let mut second=resources::zeros(new.n,"expanded second moment")?;
         let mut clocks=vec![self.updates;new.c];
         weights[..new.out].copy_from_slice(&self.model.weights[..old.out]);
         first[..new.out].copy_from_slice(&self.first[..old.out]);second[..new.out].copy_from_slice(&self.second[..old.out]);
@@ -431,7 +443,29 @@ impl Trainer{
         self.validate()?;
         if rows.is_empty()||rows.len()>MAX_BATCH||!learning_rate.is_finite()||!(0.00001..=0.03).contains(&learning_rate){
             return Err("E_CTC_FIT: bounded nonempty accumulation and rate required".into());}
-        let batch_size=rows.len();let mut next=self.clone();let mut g=vec![0.0;next.model.weights.len()];
+        // Full-gradient fitting retains incumbent + challenger, moments,
+        // per-row gradients, original PCM and finite time/state observations.
+        // Estimate before cloning/allocating; refuse only this resource grant,
+        // never the architecture's future capacity. No transcript/evidence
+        // is changed to fit the budget.
+        let l=Layout::new(&self.model.spec);
+        let size_error=||"E_RESOURCE: acoustic batch reservation overflow".to_owned();
+        let mut peak=0usize;let mut pcm_bytes=0usize;
+        for row in &rows{
+            pcm_bytes=pcm_bytes.checked_add(row.pcm.len().checked_mul(2).ok_or_else(size_error)?).ok_or_else(size_error)?;
+            let source=self.model.spec.audio_profile;
+            let source_frames=row.pcm.len()/source.channels() as usize;
+            let analysis=source_frames.checked_mul(16000).ok_or_else(size_error)?.div_ceil(source.source_rate() as usize);
+            let frames=analysis.div_ceil(320).saturating_add(1).min(MAX_FRAMES);
+            let labels=if self.model.spec.encoder_profile.phonetic(){fit_label_symbols(&self.model.spec,&row.transcript)?.0.chars().count()}else{row.transcript.chars().count()};
+            let states=labels.checked_mul(2).and_then(|v|v.checked_add(1)).ok_or_else(size_error)?;
+            let per_frame=l.input.checked_mul(2).and_then(|v|v.checked_add(l.h.checked_mul(7)?)).and_then(|v|v.checked_add(l.c.checked_mul(8)?)).and_then(|v|v.checked_add(states)).ok_or_else(size_error)?;
+            peak=peak.max(resources::bytes(frames.checked_mul(per_frame).ok_or_else(size_error)?,1)?);
+        }
+        let parameter_peak=resources::bytes(l.n,9)?;
+        let required=parameter_peak.checked_add(peak).and_then(|v|v.checked_add(pcm_bytes.checked_mul(2)?)).and_then(|v|v.checked_add(self.evidence.len().checked_mul(4096)?)).ok_or_else(size_error)?;
+        resources::require_checkpoint(l.n)?;resources::require(required,"transactional CTC fitting working set")?;
+        let batch_size=rows.len();let mut next=self.clone();let mut g=resources::zeros(next.model.weights.len(),"batch gradient")?;
         let mut receipts=vec![];let mut seen=BTreeSet::new();let mut total_frames=0usize;let mut loss_sum=0.0;
         for row in rows{
             let record=&row.evidence;let e=record.analysis();record.validate(next.model.spec.audio_profile)?;permanent_exclusion(e)?;
@@ -487,7 +521,7 @@ pub(super) fn permanent_exclusion(e:&Evidence)->Result<(),String>{
         "9f4ec23f805b2f9f67671a780864c8ea4d40d678da2edd65f8f24e799c085641","39de32493799e10c819e6fd6d297eaf1437a5653829b5e3d5da7831ec26eafe1"];
     const PCM:[&str;3]=["9afaada0c1b445dae8a3baae5bbaffdcedbd2c09eb66b86720b8045c854feefc",
         "02984e9efd81309838ad20b949be23156c97ea0035178065016e930d23128bc3","f8f3fe34e1b477bf2fc6fc565727ee8fd13c774bab41e87ac47ad2c73a1128cf"];
-    let libri=e.source_root.starts_with("openslr/librispeech_asr@")||e.source_root.starts_with("openslr:12:");
+    let libri=e.source_root.starts_with("openslr/librispeech_asr@")||e.source_root.starts_with("openslr:12:")||e.source_root.starts_with("openslr:31:");
     let speaker=e.speaker_id.strip_prefix("librispeech-speaker:").unwrap_or(&e.speaker_id);
     if SOURCE.contains(&e.source_sha256.as_str())||PCM.contains(&e.pcm_sha256.as_str())
         ||(libri&&(SPEAKERS.contains(&speaker)||WORKS.contains(&e.source_group.as_str())

@@ -274,6 +274,6 @@ def test_history_title_search_keeps_query_and_exact_older_cursor():
     assert 'saved.optString("draft","").isEmpty()' in history
     assert 'loadConversation(' not in history
     assistant=(JAVA/'AssistantActivity.java').read_text(encoding='utf-8')
-    assert 'historyPage(query,previous.get(last),previous.subList(0,last))' in assistant
+    assert 'historyPage(query,previous.get(last),previous.subList(0,last),scope)' in assistant
     assert 'historyLoad.cancel(true)' in assistant
     assert 'No matches here. Older conversations are available.' in assistant

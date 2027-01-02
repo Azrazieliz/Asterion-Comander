@@ -49,6 +49,6 @@ def test_group_metadata_remains_isolated_and_follows_owned_tab():
     save = source[source.index("@Override protected void onSaveInstanceState("):source.index("@Override protected void onDestroy()")]
     assert "if(tab.privateProfile==null)" in save and "groups.add(tab.group)" in save
     assert "child.group=tab.group" in source and "replacement.group=tab.group" in source
-    assert "tabs.contains(item)&&(item.privateProfile!=null)==privateMode" in source
+    assert "tabs.contains(item)&&!namedIdentity(item)&&(item.privateProfile!=null)==privateMode" in source
     assert "if(tab.privateProfile!=null)return;" in source[source.index("private void restoreTabGroups("):]
-    assert "if((tab.privateProfile!=null)==privateMode&&tab.group.equals(group))" in source
+    assert "if(!namedIdentity(tab)&&(tab.privateProfile!=null)==privateMode&&tab.group.equals(group))" in source

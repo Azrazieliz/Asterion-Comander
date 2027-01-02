@@ -5,13 +5,13 @@ package com.asterion.control;
  * mode, excludes multitouch and refuses stale/pending input. No remote effects
  * are performed here and no gesture is replayed. */
 final class DesktopPointerGesture {
-    static final int LEFT=0, RIGHT=1, DOUBLE=2, HOVER=3, WHEEL=4;
-    static final String[] LABELS={"Left click / drag","Right click","Double click","Move pointer / hover","Scroll selected pane"};
-    static final String[] SHORT={"Left / drag","Right","Double","Hover","Scroll pane"};
+    static final int LEFT=0, RIGHT=1, DOUBLE=2, HOVER=3, WHEEL=4, PRECISION=5;
+    static final String[] LABELS={"Left click / drag","Right click","Double click","Move pointer / hover","Scroll selected pane","Precision pointer (swipe / tap)"};
+    static final String[] SHORT={"Left / drag","Right","Double","Hover","Scroll pane","Precision"};
 
     record Command(String action,int x,int y,int toX,int toY,int amount) {}
 
-    static int mode(int raw){return raw>=LEFT&&raw<=WHEEL?raw:LEFT;}
+    static int mode(int raw){return raw>=LEFT&&raw<=PRECISION?raw:LEFT;}
 
     /** Positions already use inverse mapping on the exact physical monitor.
      * Wheel remains anchored at the initial selected pane rather than jumping
@@ -20,6 +20,7 @@ final class DesktopPointerGesture {
     static Command finish(int mode,int[] start,int[] end,double dx,double dy,double density){
         if(start==null||start.length!=2||!Double.isFinite(dx)||!Double.isFinite(dy)||!Double.isFinite(density)||density<=0)return null;
         mode=mode(mode);
+        if(mode==PRECISION)return null; // Actual cursor-bound relative interaction has its own admission.
         double distance=Math.hypot(dx,dy)/density;
         boolean moved=distance>9;
         if(mode==WHEEL){

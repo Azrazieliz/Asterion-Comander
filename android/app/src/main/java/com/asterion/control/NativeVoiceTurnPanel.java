@@ -24,10 +24,16 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
     });
     private final AlertDialog dialog;
     private final TextView readiness,readinessDetail,state,heard,voiceSummary;
+    private final LinearLayout canonicalAnswer;
+    private CanonicalVoiceDelivery.Presentation displayedAnswer;
+    private final Runnable canonicalObserver=()->ui.post(this::refreshCanonicalAnswer);
+    private final Runnable privateAnswerScopeCheck=new Runnable(){public void run(){refreshCanonicalAnswer();if(!closed&&displayedAnswer!=null&&canonicalOwner.privateWindows())ui.postDelayed(this,250);}};
     private final LinearLayout settingsPanel;
     private final Button settingsToggle;
     private boolean settingsExpanded,recoverySettingsNeeded;
     private final Button start,continuousStart,wakeButton,finish,stop,grant,review,voiceSource,resumeSpeech;
+    private final Button inputDevice,outputDevice;
+    private NativeVoiceDeviceRoute.Selection routes=NativeVoiceDeviceRoute.Selection.SYSTEM;
     private final AssistantConversation canonicalOwner;
     private final String canonicalProject,canonicalConversation;
     private ElysiumVoiceCandidate activeSynthesis;
@@ -53,7 +59,8 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
     // Each created runtime can start again at epoch 1. Its listener identity,
     // not the numeric epoch alone, fences terminal or PCM callbacks from a
     // retired recorder when a new one is already speaking.
-    private final class OwnerTurn implements NativeVoiceRuntime.Listener {
+    private final class OwnerTurn implements NativeVoiceRuntime.Listener,CanonicalVoiceDelivery.Surface {
+        @Override public boolean presentCanonical(long turn,CanonicalVoiceDelivery.Presentation actual){return ownerTurn==this&&turn==epoch&&runtime!=null&&NativeVoiceTurnPanel.this.presentCanonical(actual);}
         @Override public boolean wantsProvisionalHypotheses(){return wake==null;}
         @Override public void provisional(long turn,NativeVoiceRuntime.ProvisionalHypothesis candidate){
             if(ownerTurn!=this||closed||turn!=epoch||runtime==null||wake!=null||runtime.status().state()!=NativeVoiceRuntime.State.LISTENING)return;
@@ -114,11 +121,14 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         heard=DesignSystem.text(owner,"",14,DesignSystem.TEXT,false);heard.setSaveEnabled(false);heard.setVisibility(android.view.View.GONE);heard.setPadding(0,DesignSystem.dp(owner,10),0,0);sessionCard.addView(heard);
         heard.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence value,int start,int count,int after){}public void onTextChanged(CharSequence value,int start,int before,int count){heard.setVisibility(value.length()==0?android.view.View.GONE:android.view.View.VISIBLE);}public void afterTextChanged(android.text.Editable value){}});
         voiceSummary=DesignSystem.text(owner,"Voice: local experimental synthesis",12,DesignSystem.MUTED,false);voiceSummary.setPadding(0,DesignSystem.dp(owner,8),0,0);sessionCard.addView(voiceSummary);detail.addView(sessionCard);
+        canonicalAnswer=DesignSystem.card(owner);canonicalAnswer.setVisibility(android.view.View.GONE);canonicalAnswer.setSaveEnabled(false);detail.addView(canonicalAnswer);
         settingsToggle=conversationButton("Voice & source settings ▸",false,false);addAction(detail,settingsToggle);
         settingsPanel=DesignSystem.vertical(owner);settingsPanel.setPadding(DesignSystem.dp(owner,8),0,DesignSystem.dp(owner,8),0);detail.addView(settingsPanel);
         micEnabled=new android.widget.CheckBox(owner);micEnabled.setText("Allow microphone for explicit native turns");micEnabled.setMinHeight(DesignSystem.dp(owner,48));
         micEnabled.setChecked(NativeVoiceMicrophone.ownerEnabled(owner));settingsPanel.addView(micEnabled);
         voiceSource=conversationButton("Choose voice source",false,false);addAction(settingsPanel,voiceSource);updateVoiceSourceLabel();voiceSource.setOnClickListener(v->chooseVoiceSource());
+        inputDevice=conversationButton("Microphone · System chosen",false,false);addAction(settingsPanel,inputDevice);inputDevice.setOnClickListener(v->chooseAudioRoute(true));
+        outputDevice=conversationButton("Reply output · System chosen",false,false);addAction(settingsPanel,outputDevice);outputDevice.setOnClickListener(v->chooseAudioRoute(false));
         offeredClip=roomResident==null?ElysiumOverlayService.selectedReadbackClip():null;
         animateReply=new android.widget.CheckBox(owner);animateReply.setSaveEnabled(false);animateReply.setMinHeight(DesignSystem.dp(owner,48));
         animateReply.setText("Animate selected Elysium clip during reply");
@@ -172,7 +182,22 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         });
         finish.setOnClickListener(v->{if(runtime!=null){microphone.finish(epoch);finish.setEnabled(false);state.setText("Closing the owner utterance…");}});
         stop.setOnClickListener(v->stopRequested());
-        content.setFocusableInTouchMode(true);content.requestFocus();dialog.show();updateActionVisibility();refreshBinding();
+        content.setFocusableInTouchMode(true);content.requestFocus();if(canonicalOwner.privateWindows()&&dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);dialog.show();AssistantSession.INSTANCE.listeners.add(canonicalObserver);updateActionVisibility();refreshBinding();
+    }
+    private void clearCanonicalAnswer(){ui.removeCallbacks(privateAnswerScopeCheck);displayedAnswer=null;canonicalAnswer.removeAllViews();canonicalAnswer.setVisibility(android.view.View.GONE);}
+    private void refreshCanonicalAnswer(){if(!closed&&displayedAnswer!=null&&!displayedAnswer.current())clearCanonicalAnswer();}
+    private boolean presentCanonical(CanonicalVoiceDelivery.Presentation actual){
+        if(closed||actual==null||actual.owner()!=canonicalOwner||!ownerVisible()||!actual.current())return false;
+        clearCanonicalAnswer();boolean rendered=false;
+        try{canonicalAnswer.addView(DesignSystem.eyebrow(owner,"ELYSIUM · CURRENT CHAT RESPONSE"));
+            if(!actual.answerText().isBlank()){TextView prose=DesignSystem.text(owner,actual.answerText(),15,DesignSystem.TEXT,false);prose.setTextIsSelectable(!canonicalOwner.privateWindows());canonicalAnswer.addView(prose);rendered=true;}
+            org.json.JSONObject visual=actual.visual();if(visual!=null){canonicalAnswer.addView(AssistantNativeVisualView.render(owner,visual,DesignSystem.TEXT,DesignSystem.MUTED,DesignSystem.SURFACE,null));rendered=true;}
+            String qualification=actual.qualification();if(qualification.isBlank()&&"unresolved".equals(actual.state()))qualification="Objective unresolved";if(!qualification.isBlank())canonicalAnswer.addView(DesignSystem.text(owner,qualification,12,DesignSystem.MUTED,false));
+            for(String note:new String[]{actual.warning(),actual.referenceNote(),actual.sourceNote()})if(!note.isBlank())canonicalAnswer.addView(DesignSystem.text(owner,note,12,DesignSystem.MUTED,false));
+            if(actual.artifactAvailable()){canonicalAnswer.addView(DesignSystem.text(owner,"An exact native artifact is available in this same Chat response.",13,DesignSystem.TEXT,false));Button open=conversationButton("Open response in Chat",false,false);addAction(canonicalAnswer,open);open.setOnClickListener(v->{if(displayedAnswer!=actual||!actual.current())return;close();if(actual.current()&&!(owner instanceof AssistantActivity))try{owner.startActivity(new android.content.Intent(owner,AssistantActivity.class));}catch(RuntimeException unavailable){android.widget.Toast.makeText(owner,"Open the current response in Control Chat.",android.widget.Toast.LENGTH_LONG).show();}});rendered=true;}
+            if(!rendered||!actual.current()){clearCanonicalAnswer();return false;}
+            displayedAnswer=actual;canonicalAnswer.setVisibility(android.view.View.VISIBLE);if(canonicalOwner.privateWindows())ui.post(privateAnswerScopeCheck);return true;
+        }catch(RuntimeException|LinkageError|OutOfMemoryError unavailable){clearCanonicalAnswer();return false;}
     }
     private Button conversationButton(String label,boolean primary,boolean stopAction){
         Button button=new Button(owner);button.setAllCaps(false);button.setText(label);button.setTextSize(primary?16:14);
@@ -307,12 +332,22 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         if(token==null)state.setText("Local synthesis source selection is unavailable.");
         else close();
     }
+    private void chooseAudioRoute(boolean input){
+        if(closed||runtime!=null||!canonicalScopeCurrent())return;
+        try{java.util.List<NativeVoiceDeviceRoute.Pin> exact=NativeVoiceDeviceRoute.available(owner,input);
+            new AlertDialog.Builder(owner).setTitle(input?"Microphone for this voice session":"Reply output for this voice session").setItems(NativeVoiceDeviceRoute.labels(exact),(d,i)->{
+                if(closed||runtime!=null||!dialog.isShowing()||!canonicalScopeCurrent())return;
+                try{NativeVoiceDeviceRoute.Pin pin=i==0?null:exact.get(i-1);NativeVoiceDeviceRoute.resolve(owner,pin);routes=routes.with(input,pin);inputDevice.setText("Microphone · "+routes.label(true));outputDevice.setText("Reply output · "+routes.label(false));state.setText("Audio device selected for this foreground session. Start when ready.");}
+                catch(RuntimeException unavailable){state.setText("Selected audio device disconnected. Review the current devices.");}
+            }).setNegativeButton("Cancel",null).show();
+        }catch(RuntimeException unavailable){state.setText("Connected audio device selection unavailable.");}
+    }
     private void updateStart(){
         boolean withdrawn=NativeConversationVoiceSource.requiresReview(canonicalOwner);
         boolean sameRoomVoice=roomSourceCurrent(NativeConversationVoiceSource.current(canonicalOwner));
         boolean allowed=voiceAllowed()&&binding!=null&&runtime==null&&!voiceSourceLoading&&!withdrawn&&sameRoomVoice&&microphone.canBegin();
         start.setEnabled(allowed);continuousStart.setEnabled(allowed);wakeButton.setEnabled(allowed&&binding.language().equals("en"));
-        wakeWord.setEnabled(runtime==null);
+        wakeWord.setEnabled(runtime==null);inputDevice.setEnabled(runtime==null&&!closed);outputDevice.setEnabled(runtime==null&&!closed);
         animateReply.setEnabled(runtime==null&&offeredClip!=null);voiceSource.setEnabled(runtime==null&&!voiceSourceLoading&&canonicalScopeCurrent());updateVoiceSourceLabel();
         grant.setVisibility(!closed&&binding!=null&&!NativeVoiceMicrophone.permission(owner)?android.view.View.VISIBLE:android.view.View.GONE);updateResumeSpeech();updateActionVisibility();
         boolean recover=runtime==null&&(withdrawn||!sameRoomVoice||!NativeVoiceMicrophone.ownerEnabled(owner));
@@ -337,7 +372,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
                 throw new SecurityException("Voice language changed");
             if(requestedWake!=null&&!"en".equals(binding.language()))return;
             review.setVisibility(android.view.View.GONE);wake=requestedWake;
-            OwnerTurn listener=new OwnerTurn();ownerTurn=listener;capture=microphone.turnCapture(requestedWake==null);
+            OwnerTurn listener=new OwnerTurn();ownerTurn=listener;capture=microphone.turnCapture(requestedWake==null,routes);
             ElysiumVoiceCandidate synthesis=NativeConversationVoiceSource.current(canonicalOwner);if(NativeConversationVoiceSource.requiresReview(canonicalOwner)||!roomSourceCurrent(synthesis))throw new SecurityException("Selected source withdrawn or room Character mismatch");activeSynthesis=synthesis;NativeVoiceRuntime next;
             if(!canonicalScopeCurrent())throw new SecurityException("Canonical conversation changed");
             if(continuous){
@@ -412,7 +447,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         InterruptedAnswer pin=interruptedAnswer;String remaining=pin.boundary().remaining(NativeReadbackText.prose(pin.message().text));if(remaining==null)return;
         try{
             continuity.stop();prefixUnderstanding.reset();OwnerTurn listener=new OwnerTurn();ownerTurn=listener;
-            activeSynthesis=pin.voice();NativeVoiceRuntime next=NativeVoiceControl.readback(owner,null,activeSynthesis,listener);
+            activeSynthesis=pin.voice();NativeVoiceRuntime next=NativeVoiceControl.readback(owner,null,activeSynthesis,listener,routes.output());
             runtime=next;replayingRemainder=true;
             next.selectVoice(activeSynthesis==null?"asterion.experimental.formant":activeSynthesis.voice(),true);
             epoch=next.speak(remaining,pin.language());
@@ -516,9 +551,10 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
                 state.setText(interruptedAnswer!=null&&!uncertain?(interruptedAnswer.boundary().throughByte()==0?"Speech stopped before any complete rendered phrase was established. Replay the original response.":"Speech stopped. Replay the remaining original text from the last fully rendered phrase; this does not establish what you heard."):uncertain?"Microphone stop unconfirmed. Stop and review device access before another turn.":
                     ("completed".equals(reason)?"Device-reported playback drained.":
                       "wake_not_matched".equals(reason)?"Wake phrase not recognized. No request submitted.":
+                      "canonical_response_without_speech".equals(reason)?(displayedAnswer!=null&&displayedAnswer.current()?"The actual Chat response is displayed. No reply audio was produced. Start talking again when ready.":"Original response ended without speech. Its displayed conversation scope changed."):
                       "wake_without_command".equals(reason)?"Heard the wake phrase but no request. Microphone closed.":
                       needsReview?"Review the proposed action in Chat. No action was authorized by voice.":"Native turn ended: "+reason));
-                if(!"completed".equals(reason))heard.setText("");
+                if(!"completed".equals(reason)&&!"canonical_response_without_speech".equals(reason))heard.setText("");
                 refreshBinding();
             }
         }}finally{updateActionVisibility();}
@@ -547,14 +583,14 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
     }
     boolean closed(){return closed;}
     @Override public void close(){
-        if(closed)return;closed=true;interruptedAnswer=null;
+        if(closed)return;closed=true;interruptedAnswer=null;AssistantSession.INSTANCE.listeners.remove(canonicalObserver);
         try{retireRuntime();}finally{
             try{microphone.close();}catch(RuntimeException|LinkageError unconfirmed){
                 android.widget.Toast.makeText(owner,"Microphone closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show();
             }finally{
                 ElysiumVoiceCandidate pendingSource=pendingCharacterSource.getAndSet(null);
                 try{if(pendingSource!=null)pendingSource.close();}finally{
-                    try{prefixUnderstanding.close();ui.removeCallbacksAndMessages(null);heard.setText("");}
+                    try{prefixUnderstanding.close();ui.removeCallbacksAndMessages(null);heard.setText("");clearCanonicalAnswer();}
                     finally{try{query.shutdownNow();}finally{dialog.dismiss();}}
                 }
             }

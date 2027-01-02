@@ -634,7 +634,7 @@ def _encode_bound_desktop_jpeg(image,quality,limit=4_000_000):
     raise HTTPException(503,"Frame cannot be encoded within the bound desktop transport budget")
 
 
-def _capture_desktop(monitor,quality,format,region,expected_binding=None):
+def _capture_desktop(monitor,quality,format,region,expected_binding=None,include_cursor=False):
     try:
         import mss
         from PIL import Image
@@ -659,10 +659,18 @@ def _capture_desktop(monitor,quality,format,region,expected_binding=None):
                         "width":width,"height":height}
             if bounds["width"]*bounds["height"]>32_000_000:
                 raise HTTPException(413,'Select a smaller native screen region')
+            before=None
+            if include_cursor:
+                from . import windows_cursor_frame as cursor_frame
+                physical=sct.monitors[1:] if monitor==0 else None
+                before=cursor_frame.observe(bounds,physical)
             shot = sct.grab(bounds)
+            cursor=cursor_frame.stable(before,cursor_frame.observe(bounds,physical)) if include_cursor else None
             im = Image.frombytes('RGB', shot.size, shot.rgb)
             if expected_binding is not None:
-                body=_encode_bound_desktop_jpeg(im,quality)
+                if include_cursor:
+                    body=cursor_frame.attach(_encode_bound_desktop_jpeg(im,quality,4_000_000-cursor_frame.MARKER_BYTES),cursor)
+                else:body=_encode_bound_desktop_jpeg(im,quality)
                 return Response(body,media_type="image/jpeg",headers={"Cache-Control":"no-store"})
             buffer = io.BytesIO()
             if format=="png":
@@ -695,6 +703,11 @@ class DesktopMonitorBinding(BaseModel):
     height: int = Field(strict=True,ge=1,le=16384)
 
 
+class DesktopCursorBinding(BaseModel):
+    x: int = Field(strict=True,ge=0,le=16383)
+    y: int = Field(strict=True,ge=0,le=16383)
+
+
 class DesktopInput(BaseModel):
     action: Literal['click', 'double_click', 'right_click', 'move', 'drag', 'scroll',
                     'type', 'hotkey', 'press', 'mouse_down', 'mouse_up']
@@ -708,6 +721,7 @@ class DesktopInput(BaseModel):
     text: str = Field(default='', max_length=131072)
     keys: list[str] = Field(default_factory=list, max_length=6)
     expected_monitor: DesktopMonitorBinding | None = None
+    expected_cursor: DesktopCursorBinding | None = None
 
 
 _DESKTOP_INPUT_LOCK=Lock()
@@ -844,6 +858,16 @@ def _dispatch_desktop_input(data: DesktopInput, preflight,continuation=None):
                         m['left']<=absolute[0]<m['left']+m['width'] and
                         m['top']<=absolute[1]<m['top']+m['height'] for m in displays[1:]):
                         raise HTTPException(422, 'Screen coordinate is between physical monitors')
+        expected_position=None
+        if data.expected_cursor is not None:
+            if data.action not in ("move","click") or data.expected_monitor is None or preflight is None or continuation is None:
+                raise HTTPException(422,"Precision pointer requires a current bound desktop frame")
+            from . import windows_cursor_frame as cursor_frame
+            observed=cursor_frame.observe(selected,displays[1:] if data.monitor==0 else None)
+            expected=(data.expected_cursor.x,data.expected_cursor.y)
+            if observed is None or observed[:2]!=expected:
+                raise HTTPException(409,"Original Windows pointer changed before input")
+            expected_position=(expected[0]+offset_x,expected[1]+offset_y)
         if preflight is not None:preflight()
         x,y=data.x+offset_x,data.y+offset_y
         to_x,to_y=data.to_x+offset_x,data.to_y+offset_y
@@ -856,7 +880,7 @@ def _dispatch_desktop_input(data: DesktopInput, preflight,continuation=None):
                 raise HTTPException(422,'Windows keyboard action contains invalid or unsupported keys')
             from .windows_pointer_keys import dispatch_bound
             return dispatch_bound(pg,data.action,x=x,y=y,to_x=to_x,to_y=to_y,seconds=data.seconds,
-                                  amount=data.amount,positioned_scroll=positioned_scroll,keys=keys,authorized=continuation)
+                                  amount=data.amount,positioned_scroll=positioned_scroll,keys=keys,authorized=continuation,expected_position=expected_position)
         if data.action in ('click', 'double_click', 'right_click', 'move', 'drag', 'mouse_down', 'mouse_up'):
             if data.action == 'click': pg.click(x, y)
             elif data.action == 'double_click': pg.doubleClick(x, y)
@@ -1078,7 +1102,7 @@ def _desktop_jpeg(monitor: int):
     return screenshot(monitor=monitor,quality=67).body
 
 def _desktop_bound_jpeg(monitor:int,binding:dict):
-    return _capture_desktop(monitor,67,"jpeg",(None,None,None,None),expected_binding=binding).body
+    return _capture_desktop(monitor,67,"jpeg",(None,None,None,None),expected_binding=binding,include_cursor=True).body
 
 
 def _desktop_ws_input(payload: dict):
@@ -1090,7 +1114,7 @@ def _desktop_ws_bound_input(payload:dict,preflight,continuation):
 
 install_stream(app,_desktop_jpeg,_desktop_ws_input,monitors,desktop_capture_bound=_desktop_bound_jpeg,
                desktop_input_bound=_desktop_ws_bound_input,desktop_text_upload=_serialized_desktop_text_upload,
-               desktop_clipboard_upload=_serialized_desktop_clipboard_upload)
+               desktop_clipboard_upload=_serialized_desktop_clipboard_upload,desktop_cursor_frame=True)
 
 @app.on_event('shutdown')
 def stop_lan_discovery():

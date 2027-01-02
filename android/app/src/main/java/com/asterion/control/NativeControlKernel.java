@@ -16,6 +16,23 @@ public final class NativeControlKernel {
     private static native String invoke(String request);
     private static native String invokeArtifactHost(byte[] original,String originalSha,byte[] candidate,String candidateSha,String objective,String requestId);
     private static native String invokeVoiceHost(String request);
+    private static native String voiceHostManifestPin();
+    private static native long voiceHostModelFileLimit(long availableMemoryBytes);
+    static long releaseVoiceModelFileLimit(long actualAvailable){return AVAILABLE?voiceHostModelFileLimit(actualAvailable):0;}
+    private static native String provisionVoiceHost(byte[] manifest,byte[][] models,android.content.Context application);
+    static String releaseVoiceManifestPin(){return AVAILABLE?voiceHostManifestPin():"";}
+    static JSONObject provisionReleaseVoiceHost(byte[] manifest,byte[][] models,android.content.Context app)throws Exception{
+        if(!AVAILABLE)throw new IllegalStateException("native_voice_runtime_unavailable");
+        // Exact trusted host transport only: a native measured resource
+        // refusal may be retried on a later explicit readiness call.
+        String encoded=provisionVoiceHost(manifest,models,app.getApplicationContext());
+        JSONObject envelope=new JSONObject(encoded);
+        Object error=envelope.opt("error");
+        if(Boolean.FALSE.equals(envelope.opt("ok"))&&error instanceof String message&&message.startsWith("E_RESOURCE:"))
+            throw new ProjectSourceText.ResourceLimit(message);
+        return result(encoded);
+    }
+
     private static native String invokeAuthenticatedContinuation(String request);
     public static boolean available(){return AVAILABLE;}
     public static JSONObject availability(){

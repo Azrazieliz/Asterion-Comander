@@ -71,7 +71,7 @@ fn write_new(path:&Path,bytes:&[u8])->Result<String>{
 }
 fn run(base_path:&Path,base_pin:&str,score_dir:&Path,report_pin:&str,policy_path:&Path,output:&Path)->Result<()>{
     require_clean_native_build()?;
-    let base=pinned(base_path,base_pin,temporal_artifact::MAX_MODEL)?;
+    let base=pinned(base_path,base_pin,temporal_artifact::model_file_limit())?;
     let model=temporal_artifact::decode_model(&base,base_pin)?;
     if model.training_updates==0||model.spec.confidence_gate.is_some(){return Err("E_CTC_CALIBRATION: fitted uncalibrated base required".into());}
     let report_bytes=pinned(&score_dir.join("report.json"),report_pin,MAX_PLAN)?;

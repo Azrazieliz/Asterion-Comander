@@ -22,6 +22,8 @@ pub mod cognition;
 pub use control_voice_core::voice;
 #[cfg(any(not(feature = "full-runtime"),test))]
 pub mod voice;
+#[cfg(feature="full-runtime")]
+mod voice_host_bootstrap;
 #[cfg(all(target_os = "android", not(feature = "full-runtime")))]
 compile_error!("Android Control requires the full native runtime");
 use serde_json::{json, Value};

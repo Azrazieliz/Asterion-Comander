@@ -41,10 +41,12 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
      * make a model current. In particular there is no fallback to a candidate. */
     static ActiveBinding activeBinding()throws Exception{return activeBinding(null);}
     static ActiveBinding activeBinding(String selectedLanguage)throws Exception{
+        NativeVoiceHostProvisioner.ensure();
         JSONObject query=new JSONObject().put("operation","voice.accepted.active");if(selectedLanguage!=null)query.put("language",selectedLanguage);
         return decodeActiveBinding(NativeControlKernel.callVoiceHost(query),selectedLanguage);
     }
     static java.util.List<ActiveBinding> selectedLanguageBindings()throws Exception{
+        NativeVoiceHostProvisioner.ensure();
         JSONObject r=NativeControlKernel.callVoiceHost(new JSONObject().put("operation","voice.accepted.selectedLanguages"));
         if(!"asterion.control.voice-selected-language-bindings/1".equals(r.optString("schema"))||exactBoolean(r,"microphoneAuthorized")||exactBoolean(r,"productionActivationGranted"))throw new SecurityException("E_ACCEPTANCE_SCOPE: invalid selected language set");
         long generation=unsignedInteger(r,"generation");JSONArray rows=r.getJSONArray("bindings");if(rows.length()>16)throw new SecurityException("E_ACCEPTANCE_SCOPE: selected language set extent");

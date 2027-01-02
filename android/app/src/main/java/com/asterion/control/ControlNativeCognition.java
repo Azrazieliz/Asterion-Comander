@@ -493,6 +493,47 @@ final class ControlNativeCognition {
             if(source.isEmpty()||!seen.add(k)||context.has(k)||!value.has(source))throw new SecurityException("native_shared_context_field_changed");context.put(k,value.get(source));}
         result.remove("exactSharedCheckpointTransport");return result;
     }
+    /** The compact JNI wire request omits its durable predecessor. The
+     * synchronous trusted host adapter must nevertheless classify it as a
+     * continuation, revalidate its original model and sources, and never
+     * rebuild initial inputs. This scope is process/thread-local, not a
+     * caller-provided field or a second retained copy of a checkpoint. */
+    private record CompactHostCheckpoint(JSONObject request,JSONObject checkpoint){}
+    private static final ThreadLocal<CompactHostCheckpoint> compactHostCheckpoint=new ThreadLocal<>();
+    static JSONObject authenticatedHostCheckpoint(JSONObject request)throws Exception{
+        JSONObject durable=request.optJSONObject("checkpoint"),reference=request.optJSONObject("checkpointReference");
+        if(reference==null)return durable;
+        CompactHostCheckpoint admitted=compactHostCheckpoint.get();
+        if(durable!=null||admitted==null||admitted.request()!=request||
+            !"asterion.control.host-local-interaction-reference/1".equals(reference.optString("schema"))||
+            !Boolean.TRUE.equals(reference.opt("durableCheckpointRemainsAuthoritative"))||!reference.optString("token").matches("[a-f0-9]{64}")||
+            !admitted.checkpoint().getString("digest").equals(reference.optString("checkpointDigest"))||
+            !request.optString("requestId").equals(reference.optString("requestId"))||
+            !request.optString("objectiveId").equals(reference.optString("objectiveId"))||
+            !request.optString("sourceId").equals(reference.optString("sourceId")))throw new SecurityException("native_host_compact_checkpoint_scope_changed");
+        return admitted.checkpoint();
+    }
+    static boolean initialHostInteraction(JSONObject request)throws Exception{
+        return "cognition.interact".equals(request.opt("operation"))&&authenticatedHostCheckpoint(request)==null&&request.opt("text") instanceof String;
+    }
+    private static JSONObject scopedCompactKernelCall(JSONObject compact,JSONObject checkpoint,Kernel kernel)throws Exception{
+        CompactHostCheckpoint prior=compactHostCheckpoint.get();compactHostCheckpoint.set(new CompactHostCheckpoint(compact,checkpoint));
+        try{return kernel.call(compact);}finally{if(prior==null)compactHostCheckpoint.remove();else compactHostCheckpoint.set(prior);}
+    }
+    /** A host-only physical refusal to reopen the *same* independently
+     * reviewed numerical model. No native step was run and no new result
+     * or objective fulfillment may be inferred. */
+    static final class DialogueResourcePause extends Exception{
+        final String modelPin;final long minimumMemoryBytes;
+        DialogueResourcePause(String modelPin,long minimumMemoryBytes){super("Exact reviewed native dialogue model needs a renewed physical memory grant");this.modelPin=modelPin;this.minimumMemoryBytes=minimumMemoryBytes;}
+        JSONObject blocker()throws Exception{return new JSONObject().put("kind","memory").put("minimumMemoryBytes",minimumMemoryBytes).put("actualOriginalReviewedModelCheckpointSha256",modelPin).put("actualNativeStepNotExecuted",true).put("externalEffectsAuthorized",false);}
+        JSONObject stopped(JSONObject exactCheckpoint,boolean durable)throws Exception{
+            if(exactCheckpoint==null||!exactCheckpoint.optString("digest").matches("[a-f0-9]{64}"))throw new SecurityException("native_dialogue_resource_cursor_unavailable");
+            return new JSONObject().put("ok",true).put("state","suspended").put("blocked",true).put("blockKind","resource-admission").put("objectiveComplete",false)
+                .put("hostSchema",SCHEMA).put("continuationInTaskCheckpoint",durable).put("actualHostResourceStopOnly",true).put("actualPreservedCheckpointDigest",exactCheckpoint.getString("digest"))
+                .put("reason",getMessage()).put("blocker",blocker());
+        }
+    }
     /** Optional exact native in-process cursor: the encrypted durable
      * checkpoint remains the authority and the fallback. No new source or
      * continuation is granted by the token itself. */
@@ -509,7 +550,7 @@ final class ControlNativeCognition {
             JSONObject compact=new JSONObject();
             for(java.util.Iterator<String> it=nativeRequest.keys();it.hasNext();){String key=it.next();if(!"checkpoint".equals(key))compact.put(key,nativeRequest.get(key));}
             compact.put("checkpointReference",reference);
-            try{return rehydrateSharedCheckpointResult(kernel.call(compact));}
+            try{return rehydrateSharedCheckpointResult(scopedCompactKernelCall(compact,checkpoint,kernel));}
             catch(IllegalStateException unavailable){
                 // A missing volatile cursor has not executed a native step.
                 // Resume the exact already-admitted durable checkpoint once.
@@ -585,7 +626,20 @@ final class ControlNativeCognition {
                     throw new SecurityException("conversation_stop_receipt_binding_changed");
                 validateObjectiveReturn(report,request,sourceIdentity(request));execution.checkCancelled();return report;
             }
-            JSONObject result=callWithExactCursorCache(state,nativeRequest,kernel);validateObjectiveReturn(result,request,sourceIdentity(request));JSONObject checkpoint=result.optJSONObject("checkpoint");
+            JSONObject result;
+            try{result=callWithExactCursorCache(state,nativeRequest,kernel);}
+            catch(DialogueResourcePause unavailable){
+                // The old exact encrypted continuation already exists. This
+                // host receipt explicitly reports that no native step ran;
+                // use the ordinary scheduler grant-renewal path. Do not
+                // manufacture a native outcome or publish a context.
+                JSONObject report=unavailable.stopped(nativeRequest.optJSONObject("checkpoint"),true);
+                execution.checkCancelled();JSONObject observedAfter=store.evidenceMetadata();validateSources(state,observedAfter);
+                if(!sameContext(state,observedAfter))continue;
+                state.put("suspendedReturn",new JSONObject().put("requestSha256",taskRequestDigest).put("priorRecord",state.optString("priorRecord","")).put("report",report));
+                envelope.put("nativeCognition",state);execution.checkpoint(envelope);execution.checkCancelled();return report;
+            }
+            validateObjectiveReturn(result,request,sourceIdentity(request));JSONObject checkpoint=result.optJSONObject("checkpoint");
             if(checkpoint==null)throw new IllegalStateException("native_interaction_continuation_missing");
             retainExactCursorReference(state,nativeRequest,checkpoint,result);
             JSONObject previous=nativeRequest.optJSONObject("checkpoint");
@@ -1128,9 +1182,25 @@ final class ControlNativeCognition {
         }
         request.put("grant",grant).put("memory_bytes",reservation).put("compactHostResult",true).put("compactHostContextDiscourse",true).put("internExactNativeResult",true);
         boolean scopedCache=request.has("sourcePacketLease");JSONObject localCursor=new JSONObject();
+        JSONObject previousNativeResult=resume==null?null:resume.result();
         try{while(true){
             if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
-            JSONObject result=scopedCache?callWithExactCursorCache(localCursor,request,kernel):rehydrateSharedCheckpointResult(kernel.call(request));validateObjectiveReturn(result,original,transientSourceIdentity(original));JSONObject checkpoint=result.getJSONObject("checkpoint");
+            JSONObject result;
+            try{result=scopedCache?callWithExactCursorCache(localCursor,request,kernel):rehydrateSharedCheckpointResult(kernel.call(request));}
+            catch(DialogueResourcePause unavailable){
+                if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
+                JSONObject retained=request.optJSONObject("checkpoint"),prior=previousNativeResult==null?null:previousNativeResult.optJSONObject("checkpoint");
+                if(retained==null)throw unavailable;
+                if(prior!=null&&"suspended".equals(previousNativeResult.optString("state"))&&retained.getString("digest").equals(prior.optString("digest"))){
+                    // Preserve the actual earlier native suspended result and
+                    // exact source proof; append host resource refusal only.
+                    result=new JSONObject();for(java.util.Iterator<String> it=previousNativeResult.keys();it.hasNext();){String key=it.next();result.put(key,previousNativeResult.get(key));}
+                    result.put("blockKind","resource-admission").put("blocker",unavailable.blocker()).put("actualHostResourceStopOnly",true).put("blocked",true);
+                    // Its original checkpoint (not the compact cache token)
+                    // remains valid even when the previous host cache vanished.
+                }else return unavailable.stopped(retained,false).put("retention","volatile-history-disabled");
+            }
+            validateObjectiveReturn(result,original,transientSourceIdentity(original));JSONObject checkpoint=result.getJSONObject("checkpoint");previousNativeResult=result;
             if(scopedCache)retainExactCursorReference(localCursor,request,checkpoint,result);
             if(!"suspended".equals(result.optString("state")))return result.put("retention","volatile-history-disabled");
             boolean stop=stalled(request.optJSONObject("checkpoint"),checkpoint,result);

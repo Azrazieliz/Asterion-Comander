@@ -58,9 +58,14 @@ final class WindowsFilePreviewWorkspace {
     body.addView(nav);
   }
   static WindowsFilePreviewWorkspace show(Activity owner,Executor worker,String scopePin,BooleanSupplier current,WindowsTransientObservation.Scope scope,Rpc rpc){
+    return show(owner,worker,scopePin,current,scope,rpc,null);
+  }
+  static WindowsFilePreviewWorkspace show(Activity owner,Executor worker,String scopePin,BooleanSupplier current,WindowsTransientObservation.Scope scope,Rpc rpc,String selectedSource){
     if(!scopePin.matches("[a-f0-9]{64}")||!current.getAsBoolean()){scope.close();return null;}
     WindowsFilePreviewWorkspace workspace=new WindowsFilePreviewWorkspace(owner,worker,scopePin,current,scope,rpc);
-    workspace.open();return workspace;
+    workspace.open();
+    if(selectedSource!=null&&validPath(selectedSource))workspace.start(selectedSource);
+    return workspace;
   }
   void close(){if(dialog!=null&&dialog.isShowing())dialog.dismiss();}
   private int dp(int value){return DesignSystem.dp(owner,value);}

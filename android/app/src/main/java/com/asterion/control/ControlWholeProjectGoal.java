@@ -118,11 +118,15 @@ final class ControlWholeProjectGoal {
             agendas.sort(java.util.Comparator.<JSONObject>comparingInt(a->a.optJSONArray("originalPredicates").length()).reversed());
             r.put("hostOriginalRequirementGraphRevalidated",true).put("originalRequirementGraphDigest",graph.getString("digest")).put("nextOriginalMechanismAcquisitionProposals",new JSONArray(agendas));
         }
-        JSONArray routes=r.optJSONArray("nativeEngineeringRouteResults");
-        if(routes!=null)for(int i=0;i<routes.length();i++){JSONObject nested=routes.getJSONObject(i).optJSONObject("result");if(nested!=null)validateSourceFiles(nested);}
-        java.util.List<ControlGeneratedSourcePortfolio.Choice> packages=ControlGeneratedSourcePortfolio.work(r);
+        // Authority remains a whole-route integrity gate. Portable source
+        // admission is instead evaluated per candidate by the same portfolio
+        // reviewer used by ordinary Chat; an unavailable alternative cannot
+        // discard another verified package or change its original bytes.
+        var assessment=ControlGeneratedSourcePortfolio.assessWork(r);
+        java.util.List<ControlGeneratedSourcePortfolio.Choice> packages=assessment.choices();
         r.remove("selectedGeneratedPackage");
-        if(packages.size()==1){var chosen=packages.get(0);r.put("selectedGeneratedPackage",new JSONObject().put("route",chosen.route())
+        r.put("unavailableGeneratedSourceAlternatives",assessment.unavailable()).put("generatedSourceReviewNotice",assessment.notice());
+        if(packages.size()==1&&assessment.unavailable()==0){var chosen=packages.get(0);r.put("selectedGeneratedPackage",new JSONObject().put("route",chosen.route())
             .put("candidatePin",chosen.pin()).put("generatedFiles",chosen.files()).put("actualTargetCompilationEstablished",false));}
         r.put("reviewableGeneratedSourceAlternatives",packages.size());
         return r.put("exactReviewedOriginalSourcesStillLive",true).put("complete",true).put("objectiveComplete",false);

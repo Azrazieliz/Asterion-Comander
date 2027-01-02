@@ -50,7 +50,7 @@ final class AssistantArtifact {
         return new AssistantArtifact(filename,mime,source.clone());
     }
     static AssistantArtifact nativeOfficeDocument(String filename,String mime,byte[] source){
-        String extension=switch(mime){case AssistantNativeDocx.MIME->"docx";case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"->"xlsx";case "application/vnd.openxmlformats-officedocument.presentationml.presentation"->"pptx";case "text/markdown"->"md";default->"";};
+        String extension=switch(mime){case AssistantNativeDocx.MIME->"docx";case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"->"xlsx";case "application/vnd.openxmlformats-officedocument.presentationml.presentation"->"pptx";case "text/markdown"->"md";case NativeReflowableBook.MIME->"epub";default->"";};
         if(extension.isEmpty()||filename==null||!filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*\\."+extension)||source==null||source.length==0)throw new IllegalArgumentException("exact native office document bytes required");
         return new AssistantArtifact(filename,mime,source.clone());
     }

@@ -65,6 +65,48 @@ impl TrustPolicy{
         Ok(Self{evaluator,revocation_authority,policy_sha256,scope})
     }
 }
+// Only the explicitly provisioned package host uses this private ledger.
+// Snapshot signatures are replay-verified by Registry::new; clock persistence
+// fails closed before a later second can authorize a lease.
+const HOST_STATE_SCHEMA:&str="asterion.control.private-voice-registry-state/1";
+const HOST_STATE_LIMIT:usize=128*1024;
+#[derive(Serialize,Deserialize)]
+#[serde(deny_unknown_fields,rename_all="camelCase")]
+struct HostState{schema:String,snapshot:RevocationSnapshot,signature_hex:String,clock_high_water:u64}
+struct HostLedger{file:std::path::PathBuf,signature:[u8;64]}
+fn signature_hex(s:&[u8;64])->String{s.iter().map(|b|format!("{b:02x}")).collect()}
+pub fn decode_signature(s:&str)->Result<[u8;64],String>{
+    let bytes=s.as_bytes();if bytes.len()!=128||!bytes.iter().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(b)){return Err("E_ACCEPTANCE_SIGNATURE: exact lowercase signature required".into());}
+    let mut out=[0u8;64];for(i,chunk)in bytes.chunks_exact(2).enumerate(){let digit=|c:u8|if c.is_ascii_digit(){c-b'0'}else{c-b'a'+10};out[i]=(digit(chunk[0])<<4)|digit(chunk[1]);}Ok(out)
+}
+impl HostLedger{
+    fn open(private_dir:&std::path::Path,signature:[u8;64])->Result<(Self,Option<HostState>),String>{
+        let dir=private_dir.canonicalize().map_err(|_|"E_ACCEPTANCE_HOST: private state directory unavailable")?;
+        if !dir.is_dir(){return Err("E_ACCEPTANCE_HOST: private state directory required".into());}
+        let file=dir.join("accepted-native-voice-state.json");
+        let prior=match std::fs::symlink_metadata(&file){
+            Ok(m)=>{if !m.file_type().is_file(){return Err("E_ACCEPTANCE_HOST: invalid private state file".into());}
+                let bytes=temporal_artifact::read_bounded(&file,HOST_STATE_LIMIT)?;
+                let saved:HostState=serde_json::from_slice(&bytes).map_err(|_|"E_ACCEPTANCE_HOST: malformed private state")?;
+                if saved.schema!=HOST_STATE_SCHEMA||saved.clock_high_water<saved.snapshot.issued_at{return Err("E_ACCEPTANCE_HOST: invalid private state".into());}Some(saved)},
+            Err(e) if e.kind()==std::io::ErrorKind::NotFound=>None,
+            Err(_)=>return Err("E_ACCEPTANCE_HOST: cannot inspect private state".into()),
+        };
+        Ok((Self{file,signature},prior))
+    }
+    fn persist(&self,snapshot:&RevocationSnapshot,signature:&[u8;64],clock:u64)->Result<(),String>{
+        use std::io::Write;
+        let parent=self.file.parent().ok_or("E_ACCEPTANCE_HOST: private parent unavailable")?;
+        let state=HostState{schema:HOST_STATE_SCHEMA.into(),snapshot:snapshot.clone(),signature_hex:signature_hex(signature),clock_high_water:clock};
+        let raw=serde_json::to_vec(&state).map_err(|_|"E_ACCEPTANCE_HOST: private state encoding failed")?;
+        if raw.len()>HOST_STATE_LIMIT{return Err("E_ACCEPTANCE_HOST: private state exceeds signed snapshot bound".into());}
+        let mut pending=tempfile::NamedTempFile::new_in(parent).map_err(|_|"E_ACCEPTANCE_HOST: private state write unavailable")?;
+        pending.write_all(&raw).and_then(|_|pending.as_file().sync_all()).map_err(|_|"E_ACCEPTANCE_HOST: private state write failed")?;
+        pending.persist(&self.file).map_err(|_|"E_ACCEPTANCE_HOST: atomic private state replacement failed")?;
+        std::fs::File::open(parent).and_then(|d|d.sync_all()).map_err(|_|"E_ACCEPTANCE_HOST: private state directory sync failed")?;
+        Ok(())
+    }
+}
 struct Installed{record:Acceptance,model:Arc<Model>}
 /// Initialized only by the separately authorized host with a verified trust policy.
 /// No request, JNI artifact field or settings Boolean can install trust here.
@@ -79,7 +121,7 @@ pub fn with_host_registry<T>(f:impl FnOnce(&mut Registry)->Result<T,String>)->Re
 pub fn host_registry_initialized()->bool{HOST_REGISTRY.get().is_some()}
 pub struct Registry{
     policy:TrustPolicy,snapshot:RevocationSnapshot,installed:BTreeMap<String,Installed>,
-    active:Option<String>,selected_by_language:BTreeMap<String,String>,generation:u64,clock_high_water:u64,instance:Arc<()>,
+    active:Option<String>,selected_by_language:BTreeMap<String,String>,generation:u64,clock_high_water:u64,instance:Arc<()>,ledger:Option<HostLedger>,
 }
 impl Registry{
     /// persisted_snapshot is the host's independently retained last signed
@@ -93,12 +135,27 @@ impl Registry{
         if let Some((old,sig))=persisted_snapshot{
             verify(&policy.revocation_authority,REVOCATIONS,old,&sig)?;
             if old.schema!=REVOCATIONS||old.evaluation_policy_sha256!=policy.policy_sha256
-                ||snapshot.sequence<old.sequence||!old.revoked_acceptance_ids.is_subset(&snapshot.revoked_acceptance_ids)
+                ||snapshot.sequence<old.sequence||snapshot.issued_at<old.issued_at||!old.revoked_acceptance_ids.is_subset(&snapshot.revoked_acceptance_ids)
                 ||(snapshot.sequence==old.sequence&&snapshot!=*old){
                 return Err("E_ACCEPTANCE_REVOCATION: snapshot rollback or equivocation".into());
             }
         }
-        Ok(Self{policy,snapshot,installed:BTreeMap::new(),active:None,selected_by_language:BTreeMap::new(),generation:0,clock_high_water:clock,instance:Arc::new(())})
+        Ok(Self{policy,snapshot,installed:BTreeMap::new(),active:None,selected_by_language:BTreeMap::new(),generation:0,clock_high_water:clock,instance:Arc::new(()),ledger:None})
+    }
+    /// Separate release/bootstrap host only. The caller supplies the real
+    /// trusted policy independently of the signed model package; the native
+    /// registry itself re-verifies rollback state and commits it before any
+    /// model can be installed or selected. Not a voice request operation.
+    pub fn new_persistent(policy:TrustPolicy,snapshot:RevocationSnapshot,signature:[u8;64],private_dir:&std::path::Path)->Result<Self,String>{
+        let(ledger,prior)=HostLedger::open(private_dir,signature)?;
+        let prior_signature=prior.as_ref().map(|old|decode_signature(&old.signature_hex)).transpose()?;
+        let persisted=prior.as_ref().zip(prior_signature).map(|(old,sig)|(&old.snapshot,sig));
+        let clock=prior.as_ref().map_or(0,|old|old.clock_high_water);
+        let mut registry=Self::new(policy,snapshot,signature,persisted,clock)?;
+        // Persist even if later model admission fails: a valid newer signed
+        // revocation observation must not be discarded by an unrelated model.
+        ledger.persist(&registry.snapshot,&signature,registry.clock_high_water)?;
+        registry.ledger=Some(ledger);Ok(registry)
     }
     fn verify_snapshot(p:&TrustPolicy,r:&RevocationSnapshot,sig:&[u8;64],clock:u64)->Result<(),String>{
         if r.schema!=REVOCATIONS||r.evaluation_policy_sha256!=p.policy_sha256||r.sequence==0
@@ -110,7 +167,7 @@ impl Registry{
     }
     fn clock(&mut self)->Result<u64,String>{
         let clock=now()?;if clock<self.clock_high_water{return Err("E_ACCEPTANCE_CLOCK: clock rollback".into());}
-        self.clock_high_water=clock;Ok(clock)
+        if clock>self.clock_high_water{if let Some(ledger)=&self.ledger{ledger.persist(&self.snapshot,&ledger.signature,clock)?;}self.clock_high_water=clock;}Ok(clock)
     }
     fn current(&mut self)->Result<u64,String>{
         let clock=self.clock()?;
@@ -125,7 +182,9 @@ impl Registry{
             ||snapshot.issued_at<self.snapshot.issued_at{
             return Err("E_ACCEPTANCE_REVOCATION: nonmonotonic or incomplete snapshot".into());
         }
-        self.advance_generation()?;self.snapshot=snapshot;
+        let next=self.generation.checked_add(1).ok_or("E_ACCEPTANCE_LIMIT: generation exhausted")?;
+        if let Some(ledger)=&mut self.ledger{ledger.persist(&snapshot,&signature,clock)?;ledger.signature=signature;}
+        self.generation=next;self.snapshot=snapshot;
         self.installed.retain(|id,_|!self.snapshot.revoked_acceptance_ids.contains(id));
         if self.active.as_ref().is_some_and(|id|!self.installed.contains_key(id)){self.active=None;}
         self.selected_by_language.retain(|_,id|self.installed.contains_key(id));

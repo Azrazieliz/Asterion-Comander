@@ -65,11 +65,92 @@ final class ControlImportedPortableSkill {
         String project=selected.getString("project"),root=selected.getString("sourceRoot");JSONObject source=store.sourceSnapshot(root);if(source==null)throw new SecurityException("The imported native candidate was withdrawn");JSONObject actual=choice(source,project);
         if(!digest(actual).equals(digest(selected)))throw new SecurityException("The selected imported native candidate changed");String raw=source.getString("text");JSONObject rebuilt=describe(raw,actual.getString("artifactSha256"));if(!digest(rebuilt).equals(digest(source.getJSONObject(FIELD))))throw new SecurityException("Retained portable mechanism bytes or metadata changed");return new Candidate(actual,raw);
     }
-    static JSONObject retain(ControlCognitiveStore store,Review review)throws Exception{
+    /** Compose closed native graphs only from an exact, ordered project
+     * selection. Existing imported capsules remain inactive and unchanged. */
+    private static final String COMPOSITION="asterion.control.private-skill-composition-sources/1";
+    static JSONObject compositionSources(ControlCognitiveStore store,String project,JSONArray selected)throws Exception{
+        if(project==null||project.isBlank()||selected.length()<2||selected.length()>16)throw new IllegalArgumentException("Select two to sixteen ordered original native capsules");
+        JSONArray candidates=new JSONArray(),stages=new JSONArray();long bytes=0;int ordinal=0;
+        for(int i=0;i<selected.length();i++){
+            Candidate candidate=current(store,selected.getJSONObject(i));if(!project.equals(candidate.choice.getString("project")))throw new SecurityException("Composition sources must remain in one exact project");
+            byte[] original=candidate.raw.getBytes(StandardCharsets.UTF_8);try{bytes=Math.addExact(bytes,original.length);}finally{java.util.Arrays.fill(original,(byte)0);}if(bytes>ProjectSourceText.availableHeap()/16)throw new ProjectSourceText.ResourceLimit("Selected native capsules exceed current composition memory");
+            candidates.put(candidate.choice);JSONObject body=new JSONObject(candidate.raw).getJSONObject("body");JSONArray rows=body.getJSONArray("stages");
+            for(int j=0;j<rows.length();j++){
+                JSONObject row=rows.getJSONObject(j);String id=row.getString("id"),alias="skill"+(i+1)+":"+id;
+                stages.put(new JSONObject().put("alias",alias).put("order",++ordinal).put("sourceSkillOrdinal",i+1).put("sourceSkillDigest",candidate.choice.getString("skillDigest")).put("sourceStageId",id).put("originalProgramDigest",row.getString("programDigest")).put("inputShape",row.getJSONObject("inputShape")).put("outputShape",row.getJSONObject("outputShape")));
+            }
+        }
+        if(ordinal>32)throw new ProjectSourceText.ResourceLimit("The existing native capsule composition supports 32 graph stages per portable artifact");
+        JSONObject body=new JSONObject().put("schema",COMPOSITION).put("project",project).put("orderedOriginalCandidates",candidates).put("originalStages",stages).put("sourceBytes",bytes).put("externalEffectsAuthorized",false);
+        return body.put("scopeDigest",digest(body));
+    }
+    private static void compositionCurrent(ControlCognitiveStore store,JSONObject scoped)throws Exception{
+        if(!COMPOSITION.equals(scoped.opt("schema"))||!digest(scoped).equals(digest(compositionSources(store,scoped.getString("project"),scoped.getJSONArray("orderedOriginalCandidates")))))throw new SecurityException("Original native composition source selection changed");
+    }
+    static final class Composed {
+        private final JSONObject scope,receipt;private final Review candidate;
+        private Composed(JSONObject scope,JSONObject receipt,Review candidate){this.scope=scope;this.receipt=receipt;this.candidate=candidate;}
+        JSONObject preview()throws Exception{return new JSONObject(receipt.toString());}
+        boolean ready(){return candidate!=null;}
+    }
+    /** The native engine derives and validates the new graph, including
+     * compatible total producer paths and nonshadowing later input ports. */
+    static Composed compose(ControlCognitiveStore store,JSONObject scope,String name,String objective,JSONArray links,boolean infer,ControlNativeCognition.Kernel call,java.util.function.BooleanSupplier active)throws Exception{
+        if(!active.getAsBoolean()||name==null||!name.matches("[A-Za-z0-9_:-]{1,72}")||objective==null||objective.isBlank())throw new IllegalArgumentException("Enter a skill identifier and actual objective");
+        compositionCurrent(store,scope);JSONObject reviewed=new JSONObject(scope.toString());JSONArray source=reviewed.getJSONArray("orderedOriginalCandidates"),stages=reviewed.getJSONArray("originalStages"),capsules=new JSONArray();
+        java.util.HashMap<String,Integer> orders=new java.util.HashMap<>();for(int i=0;i<stages.length();i++){JSONObject stage=stages.getJSONObject(i);orders.put(stage.getString("alias"),stage.getInt("order"));}
+        JSONArray exactLinks=new JSONArray();for(int i=0;i<links.length();i++){JSONObject link=links.getJSONObject(i);String from=link.getString("fromStage"),to=link.getString("toStage"),fp=link.getString("fromPath"),tp=link.getString("toPath");
+            if(link.length()!=4||!orders.containsKey(from)||!orders.containsKey(to)||orders.get(from)>=orders.get(to)||!pointer(fp)||!pointer(tp))throw new SecurityException("Exact prior-stage and later-stage native port required");
+            exactLinks.put(new JSONObject().put("fromStage",from).put("fromPath",fp).put("toStage",to).put("toPath",tp));
+        }
+        if(!infer&&exactLinks.length()==0)throw new IllegalArgumentException("Choose explicit typed links or native matching-port inference");
+        for(int i=0;i<source.length();i++){if(!active.getAsBoolean())throw new InterruptedException("Composition cancelled");capsules.put(new JSONObject(current(store,source.getJSONObject(i)).raw));}
+        JSONObject objectiveIdentity=new JSONObject().put("scopeDigest",reviewed.getString("scopeDigest")).put("name",name).put("objective",objective).put("links",exactLinks).put("inferMatchingPorts",infer);
+        String ownerReview=digest(objectiveIdentity);
+        long memory=ProjectSourceText.availableHeap()/4;
+        if(memory<=0||reviewed.getLong("sourceBytes")>memory/4)throw new ProjectSourceText.ResourceLimit("Current native composition memory unavailable");
+        JSONObject result=call.call(new JSONObject().put("operation","cognition.integration.native_skill.compose").put("requestId","private-compose:"+UUID.randomUUID()).put("name",name).put("objective",objective).put("sourceRoot","owner-private-skill-composition:"+ownerReview).put("capsules",capsules).put("links",exactLinks).put("inferMatchingPorts",infer).put("grant",new JSONObject().put("memoryBytes",memory)));
+        if(!active.getAsBoolean())throw new InterruptedException("Composition cancelled");compositionCurrent(store,reviewed);
+        if(!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized")))throw new SecurityException("Native composition authority changed");
+        if("skill-binding-ambiguous".equals(result.opt("state")))return new Composed(reviewed,new JSONObject().put("state","ambiguous").put("actualUnresolvedPorts",result.getJSONArray("unresolvedPorts")).put("actualCandidateBindings",result.getJSONArray("candidateBindings")),null);
+        JSONObject capsule=result.getJSONObject("capsule"),body=capsule.getJSONObject("body");
+        if(!"native-computation-skill-created".equals(result.opt("state"))||!Boolean.TRUE.equals(result.opt("portableCompositionEstablished"))||!Boolean.FALSE.equals(result.opt("executionEstablished"))||!capsule.getString("digest").equals(result.opt("skillDigest"))||!name.equals(body.opt("name"))||!objective.equals(body.opt("originalObjective"))||!("owner-private-skill-composition:"+ownerReview).equals(body.opt("creationSource")))throw new SecurityException("Native composition result scope changed");
+        JSONArray lineage=body.getJSONArray("sourceSkillCapsules"),outputStages=body.getJSONArray("stages");if(lineage.length()!=source.length()||outputStages.length()!=stages.length())throw new SecurityException("Native composition stage closure changed");
+        int at=0;java.util.HashMap<String,String> remapped=new java.util.HashMap<>();
+        for(int i=0;i<lineage.length();i++){JSONObject origin=lineage.getJSONObject(i);if(!source.getJSONObject(i).getString("skillDigest").equals(origin.opt("sourceSkillDigest")))throw new SecurityException("Native composed original skill changed");
+            JSONArray moves=origin.getJSONArray("stageCorrespondence");if(moves.length()!=source.getJSONObject(i).getInt("stageCount"))throw new SecurityException("Native stage correspondence extent changed");
+            for(int j=0;j<moves.length();j++){JSONObject move=moves.getJSONObject(j),before=stages.getJSONObject(at),after=outputStages.getJSONObject(at);
+                if(!before.getString("sourceStageId").equals(move.opt("originalStage"))||!before.getString("originalProgramDigest").equals(move.opt("originalProgramDigest"))||!before.getString("originalProgramDigest").equals(after.opt("programDigest"))||!after.getString("id").equals(move.opt("composedStage")))throw new SecurityException("Native composition stage identity changed");
+                remapped.put(before.getString("alias"),after.getString("id"));at++;
+            }
+        }
+        JSONArray bindings=body.getJSONArray("links");for(int i=0;i<exactLinks.length();i++){JSONObject link=exactLinks.getJSONObject(i);boolean found=false;
+            for(int j=0;j<bindings.length();j++){JSONObject actual=bindings.getJSONObject(j);if("explicit-owner-link".equals(actual.opt("bindingOrigin"))&&remapped.get(link.getString("fromStage")).equals(actual.opt("fromStage"))&&remapped.get(link.getString("toStage")).equals(actual.opt("toStage"))&&link.getString("fromPath").equals(actual.opt("fromPath"))&&link.getString("toPath").equals(actual.opt("toPath"))){found=true;break;}}
+            if(!found)throw new SecurityException("Exact explicit composition link was not preserved");
+        }
+        if(bindings.length()<=body.getInt("retainedOriginalInternalLinkCount"))throw new IllegalStateException("Native composition did not establish any new dataflow link; choose the required connection");
+        byte[] raw=capsule.toString().getBytes(StandardCharsets.UTF_8);Review inspected;
+        try{inspected=inspect(reviewed.getString("project"),raw,call);}finally{java.util.Arrays.fill(raw,(byte)0);}
+        if(!active.getAsBoolean())throw new InterruptedException("Composition cancelled");compositionCurrent(store,reviewed);
+        JSONObject receipt=inspected.preview().put("state","new-native-composition-candidate").put("ownerCompositionReviewSha256",ownerReview).put("actualSourceSkillCapsules",lineage).put("actualNativeBindings",bindings).put("actualOutputShape",body.getJSONObject("outputShape"))
+            .put("actualNativeGraphComposed",true).put("actualNativeExecutionEstablished",false).put("independentNewCompetenceEstablished",false);
+        return new Composed(reviewed,receipt,inspected);
+    }
+    private static boolean pointer(String v){if(v.isEmpty())return true;if(!v.startsWith("/"))return false;for(int i=0;i<v.length();i++)if(v.charAt(i)=='~'){if(++i>=v.length()||v.charAt(i)!='0'&&v.charAt(i)!='1')return false;}return true;}
+    static JSONObject retainComposition(ControlCognitiveStore store,Composed composed,java.util.function.BooleanSupplier active)throws Exception{if(!composed.ready()||!active.getAsBoolean())throw new SecurityException("No current valid new native composition");compositionCurrent(store,composed.scope);return retain(store,composed.candidate,active);}
+    static byte[] compositionBytes(ControlCognitiveStore store,Composed composed)throws Exception{
+        if(!composed.ready())throw new SecurityException("No valid new native composition");compositionCurrent(store,composed.scope);
+        byte[] raw=composed.candidate.raw.getBytes(StandardCharsets.UTF_8);if(!composed.receipt.getString("artifactSha256").equals(NexusLibraryProtocol.hash(raw))){java.util.Arrays.fill(raw,(byte)0);throw new SecurityException("Exact native composition bytes changed");}return raw;
+    }
+    static void verifyCompositionCurrent(ControlCognitiveStore store,Composed composed)throws Exception{if(!composed.ready())throw new SecurityException("No valid new native composition");compositionCurrent(store,composed.scope);}
+    static JSONObject retain(ControlCognitiveStore store,Review review)throws Exception{return retain(store,review,()->true);}
+    private static JSONObject retain(ControlCognitiveStore store,Review review,java.util.function.BooleanSupplier active)throws Exception{
+        if(!active.getAsBoolean())throw new InterruptedException("Private candidate retention cancelled");
         JSONObject checked=describe(review.raw,review.metadata.getString("artifactSha256"));if(!digest(checked).equals(digest(review.metadata)))throw new SecurityException("The exact owner-reviewed candidate changed");
         String artifact=checked.getString("artifactSha256");JSONArray existing=choices(store,review.project);for(int i=0;i<existing.length();i++){JSONObject selected=existing.getJSONObject(i);if(artifact.equals(selected.opt("artifactSha256"))){current(store,selected);return new JSONObject().put("candidate",selected).put("alreadyRetained",true);}}
         String root="imported-portable-skill:"+hash(review.project+"\n"+artifact);if(store.evidenceMetadata().getJSONObject("tombstones").has("source:"+hash(root)))root="imported-portable-skill:"+UUID.randomUUID();
         JSONObject source=new JSONObject().put("id",root).put("kind","project").put("project",review.project).put("conversation_id","").put("uri",URI_PREFIX+artifact).put("revision",artifact).put("sha256",artifact).put("text",review.raw).put(FIELD,checked);
+        if(!active.getAsBoolean())throw new InterruptedException("Private candidate retention cancelled");
         JSONObject receipt=store.apply("source.put",source,"project:"+review.project);if(!Boolean.TRUE.equals(receipt.opt("committed")))throw new SecurityException("Private capsule retention not committed");JSONObject retained=store.sourceSnapshot(root);JSONObject selected=choice(retained,review.project);current(store,selected);return new JSONObject().put("candidate",selected).put("receipt",receipt).put("alreadyRetained",false);
     }
     static String verifyDeletionSelection(ControlCognitiveStore store,JSONObject selected)throws Exception{return current(store,selected).choice.getString("sourceRoot");}

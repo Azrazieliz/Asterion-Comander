@@ -119,7 +119,7 @@ def test_assistant_layout_preserves_encrypted_conversation_and_send():
     assert 'session.sendDraft(this,owner,exactDraft)' in a
     drawer=method(a,"private void historyPage(String query,","private void deleteConversation(){")
     assert "window.setGravity(Gravity.START|Gravity.TOP)" in drawer
-    assert "ControlAssistantMemory.searchHistory(this,query,after)" in drawer
+    assert "ControlAssistantMemory.searchHistory(this,query,after,scope)" in drawer
     assert "ControlAssistantMemory.loadConversation(this,id)" in drawer
     assert "preserveBeforeSwitch()" in drawer and "confirmDraftChange(" in drawer
     assert "historyPage(query,nextCursor[0]," in drawer

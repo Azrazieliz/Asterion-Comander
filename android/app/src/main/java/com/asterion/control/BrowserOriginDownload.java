@@ -45,16 +45,26 @@ final class BrowserOriginDownload {
     static Saved save(Context context,String requested,String ownerOrigin,String filename,String agent,
                       String mime,BrowserDownloadRouteClient.Review route,boolean privateSave,
                       BooleanSupplier cancelled)throws Exception{
+        return save(context,requested,ownerOrigin,filename,agent,mime,route,privateSave,cancelled,(actual,expected,continuations,reopening)->{});
+    }
+    static Saved save(Context context,String requested,String ownerOrigin,String filename,String agent,
+                      String mime,BrowserDownloadRouteClient.Review route,boolean privateSave,
+                      BooleanSupplier cancelled,BrowserRangeResume.Progress progress)throws Exception{
+        return save(context,requested,ownerOrigin,filename,agent,mime,route,privateSave,cancelled,progress,null);
+    }
+    static Saved save(Context context,String requested,String ownerOrigin,String filename,String agent,
+                      String mime,BrowserDownloadRouteClient.Review route,boolean privateSave,
+                      BooleanSupplier cancelled,BrowserRangeResume.Progress progress,String reviewedCookieDigest)throws Exception{
         if(!BrowserDownloadReceipts.ACTIVE.compareAndSet(false,true))
             throw new SaveFailure("Another verified Browser save is still closing.");
         try{
             BrowserDownloadReceipts.recover(context);
-            return saveAdmitted(context,requested,ownerOrigin,filename,agent,mime,route,privateSave,cancelled);
+            return saveAdmitted(context,requested,ownerOrigin,filename,agent,mime,route,privateSave,cancelled,progress,reviewedCookieDigest);
         }finally{BrowserDownloadReceipts.ACTIVE.set(false);}
     }
     private static Saved saveAdmitted(Context context,String requested,String ownerOrigin,String filename,String agent,
                                       String mime,BrowserDownloadRouteClient.Review route,boolean privateSave,
-                                      BooleanSupplier cancelled)throws Exception{
+                                      BooleanSupplier cancelled,BrowserRangeResume.Progress progress,String reviewedCookieDigest)throws Exception{
         boolean signedIn=ownerOrigin!=null&&!ownerOrigin.isEmpty();
         if(route==null||!BrowserDownloadRouteClient.matches(context,route))
             throw new SaveFailure("The reviewed IP protection is no longer available.");
@@ -75,6 +85,8 @@ final class BrowserOriginDownload {
                 cookie=CookieManager.getInstance().getCookie(source);
                 if(cookie==null||cookie.isBlank()||cookie.length()>32768||cookie.indexOf('\r')>=0||cookie.indexOf('\n')>=0)
                     throw new SaveFailure("This site no longer has a usable signed-in session for the file.");
+                if(hops==0&&reviewedCookieDigest!=null&&!reviewedCookieDigest.equals(BrowserResearchText.sha(cookie)))
+                    throw new SaveFailure("The reviewed site session changed. No new signed-in request was sent.");
             }
             HttpURLConnection connection=(HttpURLConnection)network.openConnection(new URL(source),Proxy.NO_PROXY);
             try{
@@ -90,6 +102,9 @@ final class BrowserOriginDownload {
                 // Android Network; recheck the reviewed route before its
                 // lazy connection actually transmits any request.
                 check(context,route,cancelled,manager,network);
+                if(signedIn&&hops==0&&reviewedCookieDigest!=null&&
+                    !java.util.Objects.equals(cookie,CookieManager.getInstance().getCookie(source)))
+                    throw new SaveFailure("The reviewed site session changed. No new signed-in request was sent.");
                 int status=connection.getResponseCode();
                 if(redirect(status)){
                     source=signedIn?BrowserDownloadContract.authenticatedRedirect(source,connection.getHeaderField("Location"),ownerOrigin):
@@ -109,14 +124,52 @@ final class BrowserOriginDownload {
                     connection.getContentType()!=null&&connection.getContentType().toLowerCase(java.util.Locale.ROOT).startsWith("text/html")&&
                     !String.valueOf(connection.getHeaderField("Content-Disposition")).strip().toLowerCase(java.util.Locale.ROOT).startsWith("attachment"))
                     throw new SaveFailure("Site returned a web page instead of the selected file. Sign in again.");
-                return stage(context,connection,filename,mime,length,manager,network,route,privateSave,signedIn,cancelled);
+                return stage(context,connection,filename,mime,length,manager,network,route,privateSave,signedIn,
+                    source,ownerOrigin,cookie,agent,cancelled,progress);
             }finally{connection.disconnect();}
         }
         throw new SaveFailure("The download redirected too many times.");
     }
+    /** Reopen only the originally admitted final URL on the very same
+     * Android Network. No redirect, new origin, new cookie or route is
+     * accepted for an automatic in-flight continuation. */
+    private static BrowserRangeResume.Segment resume(Context context,String source,String ownerOrigin,String cookie,String agent,
+            ConnectivityManager manager,Network network,BrowserDownloadRouteClient.Review route,BooleanSupplier cancelled,
+            long offset,BrowserRangeResume.Validator identity)throws Exception{
+        check(context,route,cancelled,manager,network);
+        boolean signedIn=ownerOrigin!=null&&!ownerOrigin.isEmpty();
+        if(signedIn&&(!ownerOrigin.equals(BrowserDownloadContract.httpsOriginOf(source))||
+            !java.util.Objects.equals(cookie,CookieManager.getInstance().getCookie(source))))
+            throw new SaveFailure("The original signed-in session changed; the file was not resumed.");
+        HttpURLConnection connection=(HttpURLConnection)network.openConnection(new URL(source),Proxy.NO_PROXY);
+        boolean opened=false;
+        try{
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(8000);connection.setReadTimeout(10000);connection.setUseCaches(false);
+            if(signedIn)connection.setRequestProperty("Cookie",cookie);
+            connection.setRequestProperty("Accept-Encoding","identity");
+            if(agent!=null&&!agent.isBlank()&&agent.length()<1024&&agent.indexOf('\r')<0&&agent.indexOf('\n')<0)
+                connection.setRequestProperty("User-Agent",agent);
+            connection.setRequestProperty("Range","bytes="+offset+"-");
+            connection.setRequestProperty("If-Range",identity.strongEtag());
+            check(context,route,cancelled,manager,network);
+            if(signedIn&&!java.util.Objects.equals(cookie,CookieManager.getInstance().getCookie(source)))
+                throw new SaveFailure("The original signed-in session changed; the file was not resumed.");
+            int status=connection.getResponseCode();
+            long end;
+            try{end=BrowserRangeResume.resumeEnd(status,connection.getHeaderField("Content-Range"),
+                connection.getHeaderField("ETag"),connection.getContentEncoding(),connection.getContentType(),
+                connection.getContentLengthLong(),offset,identity);}
+            catch(BrowserRangeResume.Failure invalid){throw new SaveFailure(invalid.getMessage());}
+            check(context,route,cancelled,manager,network);
+            BrowserRangeResume.Segment segment=new BrowserRangeResume.Segment(connection.getInputStream(),end,connection::disconnect);
+            opened=true;return segment;
+        }finally{if(!opened)connection.disconnect();}
+    }
     private static Saved stage(Context context,HttpURLConnection connection,String filename,String mime,long expected,
                                ConnectivityManager manager,Network network,BrowserDownloadRouteClient.Review route,
-                               boolean privateSave,boolean signedIn,BooleanSupplier cancelled)throws Exception{
+                               boolean privateSave,boolean signedIn,String finalUrl,String ownerOrigin,String cookie,String agent,
+                               BooleanSupplier cancelled,BrowserRangeResume.Progress progress)throws Exception{
         check(context,route,cancelled,manager,network);
         ContentResolver files=context.getContentResolver();
         ContentValues meta=new ContentValues();
@@ -138,19 +191,20 @@ final class BrowserOriginDownload {
             check(context,route,cancelled,manager,network);
             ParcelFileDescriptor fd=files.openFileDescriptor(scoped,"w");
             if(fd==null)throw new SaveFailure("Could not open the pending Downloads file.");
-            try(ParcelFileDescriptor.AutoCloseOutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(fd);
-                InputStream in=connection.getInputStream()){
-                byte[] buffer=new byte[128*1024];
-                long nextRouteCheck=0;
-                for(int n;(n=in.read(buffer))!=-1;){
-                    if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new CancellationException();
-                    long now=android.os.SystemClock.elapsedRealtime();
-                    if(now>=nextRouteCheck){check(context,route,cancelled,manager,network);nextRouteCheck=now+500;}
-                    if(n==0||n>Long.MAX_VALUE-bytes||signedIn&&n>BYTE_LIMIT-bytes||expected>=0&&n>expected-bytes)
-                        throw new SaveFailure("Downloaded bytes exceed the admitted extent.");
-                    out.write(buffer,0,n);source.update(buffer,0,n);bytes+=n;
-                }
-                if(expected>=0&&expected!=bytes)throw new SaveFailure("Site ended before the complete file arrived.");
+            try(ParcelFileDescriptor.AutoCloseOutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(fd)){
+                BrowserRangeResume.Validator identity=BrowserRangeResume.validator(expected,connection.getHeaderField("ETag"));
+                BrowserRangeResume.Segment initial=new BrowserRangeResume.Segment(connection.getInputStream(),expected,connection::disconnect);
+                long[] nextRouteCheck={0},nextProgress={0};int[] lastContinuation={-1};
+                BrowserRangeResume.Guard guard=()->{long now=android.os.SystemClock.elapsedRealtime();
+                    if(now>=nextRouteCheck[0]){check(context,route,cancelled,manager,network);nextRouteCheck[0]=now+500;}};
+                BrowserRangeResume.Progress paced=(actual,total,continuations,reopening)->{long now=android.os.SystemClock.elapsedRealtime();
+                    if(reopening||continuations!=lastContinuation[0]||now>=nextProgress[0]||actual==total){
+                        lastContinuation[0]=continuations;nextProgress[0]=now+500;progress.bytes(actual,total,continuations,reopening);
+                    }};
+                try{bytes=BrowserRangeResume.copy(initial,expected,signedIn?BYTE_LIMIT:Long.MAX_VALUE,identity,
+                    (offset,validator)->resume(context,finalUrl,ownerOrigin,cookie,agent,manager,network,route,cancelled,offset,validator),
+                    out,source,guard,paced,cancelled);}
+                catch(BrowserRangeResume.Failure invalid){throw new SaveFailure(invalid.getMessage());}
                 out.flush();fd.getFileDescriptor().sync();
             }
             byte[] digest=source.digest();

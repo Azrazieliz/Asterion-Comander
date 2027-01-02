@@ -23,6 +23,7 @@ public static boolean isFeatureSupported(String feature){return true;}}""",
 static final java.util.Map<String,Profile> profiles=new java.util.HashMap<>();
 public static Profile getProfile(android.webkit.WebView v){return profiles.computeIfAbsent(v.profile,p->new Profile(p,
 "Default".equals(p)?android.webkit.ServiceWorkerController.DEFAULT:new android.webkit.ServiceWorkerController()));}}""",
+"com.asterion.control.BrowserIdentityProfiles":"public class BrowserIdentityProfiles{static String retiredName;static boolean retired(String name){return name!=null&&name.equals(retiredName);}}",
 "com.asterion.control.BrowserActivity":"""public class BrowserActivity{static volatile boolean clearing;
 static boolean normalWebsiteDataClearPending(){return clearing;}}""",
 "com.asterion.control.BrowserProtection":"""import android.webkit.*;
@@ -69,7 +70,14 @@ class WorkerClearProof{
   check(code(privateController.client.shouldInterceptRequest(unknown))==410);
   BrowserActivity.clearing=true;
   check(code(privateController.client.shouldInterceptRequest(unknown))==410);
-  System.out.println("10 worker clear/retirement/ordinary isolation paths passed");
+  BrowserActivity.clearing=false;
+  WebView identity=new WebView("identity-test"),other=new WebView("other-test");
+  shield.attach(identity,"identity-test",()->page,()->{});shield.attach(other,"other-test",()->page,()->{});
+  ServiceWorkerController named=WebViewCompat.getProfile(identity).getServiceWorkerController(),sibling=WebViewCompat.getProfile(other).getServiceWorkerController();
+  check(code(named.client.shouldInterceptRequest(unknown))==0);
+  BrowserIdentityProfiles.retiredName="identity-test";
+  check(code(named.client.shouldInterceptRequest(unknown))==410&&code(sibling.client.shouldInterceptRequest(unknown))==0);
+  System.out.println("Worker clear, private retirement and named identity fence passed");
  }
 }
 """

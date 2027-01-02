@@ -1327,7 +1327,10 @@ final class ControlAssistantMemory {
      * reconstructing the conversation. Return a continuation even when the
      * bounded scan saw no matching rows. */
     static HistoryPage searchHistory(Context context,String query,HistoryCursor after)throws Exception{
-        if(query.length()>256)
+        return searchHistory(context,query,after,AssistantHistoryScope.all());
+    }
+    static HistoryPage searchHistory(Context context,String query,HistoryCursor after,AssistantHistoryScope scope)throws Exception{
+        if(query.length()>256||scope==null)
             throw new IllegalArgumentException("Invalid history page");
         String term=query.strip().toLowerCase(java.util.Locale.ROOT);
         int examined=0,unreadable=0;
@@ -1360,7 +1363,9 @@ final class ControlAssistantMemory {
                     try{
                         JSONObject saved=new JSONObject(new String(plain,StandardCharsets.UTF_8));
                         String title=saved.getString("title"),project=saved.getString("project");
-                        if(term.isEmpty()||(title+" "+project).toLowerCase(java.util.Locale.ROOT).contains(term))
+                        // Exact encrypted source project, never a fuzzy match on
+                        // a title or a separately persisted project index.
+                        if(scope.matches(project,title,term))
                             result.put(new JSONObject().put("id",id).put("title",title).put("project",project)
                                 .put("updated_ms",c.getLong(1)).put("has_draft",!saved.optString("draft","").isEmpty()));
                     }finally{java.util.Arrays.fill(plain,(byte)0);}
