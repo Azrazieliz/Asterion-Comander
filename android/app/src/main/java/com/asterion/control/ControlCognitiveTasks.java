@@ -1155,6 +1155,35 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             .put("verifiedExternalEffect",outcome.verifiedExternalEffect()).put("independentlyDemonstratedCompetence",outcome.independentCompetence()).put("successfulTransferEstablished",outcome.transfer());
         return snapshot;
     }
+    /** Exact active invocation receipt for owner-selected Work manifestation.
+     * A retained result can predate the current scheduler attempt: expose only
+     * its receipt identity, never claim the active worker produced it. */
+    private JSONObject manifestationStatus(JSONObject task,ElysiumWorkerManifestation.Pin pin,String project,String conversation,long observedAt)throws Exception{
+        if(task==null||!project.equals(pin.project())||(!pin.conversation().isEmpty()&&!pin.conversation().equals(conversation))||
+            !pin.equals(ElysiumWorkerManifestation.Pin.active(publicTask(task))))throw new SecurityException("work_manifestation_invocation_changed");
+        JSONObject status=workStatusSnapshot(task,project,conversation,observedAt);
+        // Existing Work result semantics may belong to a prior attempt.
+        // Keep only the scheduler state and the separately identified receipt.
+        for(String field:new String[]{"objectiveFulfillmentState","meaningfulAnswerDelivered","verifiedExternalEffect","independentlyDemonstratedCompetence","successfulTransferEstablished"})status.remove(field);
+        JSONObject result=task.optJSONObject("result");
+        return status.put("actualWorkerInvocationReceipt",new JSONObject().put("attempt",pin.attempt()).put("requestDigest",pin.requestDigest())
+            .put("bundleDigest",pin.bundle()).put("laneId",pin.lane()).put("sourceSnapshotDigest",pin.source())
+            .put("ownerConversation",pin.conversation()).put("actualRetainedResultPresent",result!=null)
+            .put("actualRetainedResultDigest",result==null?"":requestSha256(result)).put("retainedResultAttributedToCurrentAttempt",false)
+            .put("externalEffectsAuthorized",false));
+    }
+    synchronized ControlWorkEvidence.StatusAdmission exactManifestationStatus(ElysiumWorkerManifestation.Pin pin,String project,String conversation)throws Exception{
+        if(pin==null)throw new SecurityException("work_manifestation_invocation_required");
+        return ControlWorkEvidence.observedStatus(this,manifestationStatus(tasks.get(pin.taskId()),pin,project,conversation,System.currentTimeMillis()));
+    }
+    private boolean exactManifestationStatusCurrent(JSONObject observed,JSONObject task)throws Exception{
+        JSONObject receipt=observed.getJSONObject("actualWorkerInvocationReceipt");
+        ElysiumWorkerManifestation.Pin pin=new ElysiumWorkerManifestation.Pin(observed.getString("taskId"),observed.getLong("taskCreatedAt"),
+            receipt.getLong("attempt"),observed.getString("project"),receipt.getString("ownerConversation"),receipt.getString("bundleDigest"),
+            receipt.getString("laneId"),receipt.getString("sourceSnapshotDigest"),receipt.getString("requestDigest"));
+        JSONObject now=manifestationStatus(task,pin,observed.getString("project"),observed.getString("conversation"),observed.getLong("observedAt"));
+        return requestSha256(observed).equals(requestSha256(now));
+    }
     /** Current owner-scoped task observations. The underlying scheduler
      * remains the only task owner; reading status never queues or resumes
      * anything, and no pending result is presented as completed. */
@@ -1184,6 +1213,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         try{
             JSONObject task=tasks.get(observed.getString("taskId")),request=task==null?null:task.optJSONObject("request");
             if(task==null||request==null||task.optBoolean("deletionPending",false))return false;
+            if(observed.has("actualWorkerInvocationReceipt"))return exactManifestationStatusCurrent(observed,task);
             return observed.getLong("taskCreatedAt")==task.getLong("createdAt")&&
                 observed.getString("project").equals(request.optString("project","General"))&&
                 (request.optString("conversation_id","").isEmpty()||observed.getString("conversation").equals(request.opt("conversation_id")))&&
@@ -1198,7 +1228,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         try{
             JSONObject task=tasks.get(observed.getString("taskId"));
             String project=observed.getString("project"),conversation=observed.getString("conversation");
-            if(task==null||!scopedPendingWork(task,project,conversation))return false;
+            if(task==null)return false;
+            if(observed.has("actualWorkerInvocationReceipt"))return exactManifestationStatusCurrent(observed,task);
+            if(!scopedPendingWork(task,project,conversation))return false;
             JSONObject now=workStatusSnapshot(task,project,conversation,observed.getLong("observedAt"));
             return requestSha256(observed).equals(requestSha256(now));
         }catch(Exception changed){return false;}

@@ -8,6 +8,7 @@ use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::
 #[path="office_observation/report.rs"]mod report;
 #[path="office_observation/formula_graph.rs"]mod formula_graph;
 #[path="office_observation/slide_composition.rs"]mod slide_composition;
+#[path="office_observation/docx_rasters.rs"]mod docx_rasters;
 use xml::{Tree,local};
 const SHEET:&str="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const PRESENTATION:&str="http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -133,7 +134,11 @@ fn model(p:&Package,mime:&str,deep:bool)->Result<Value,String>{let roots=relatio
 }
 pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let work=q["grant"]["work"].as_u64().unwrap_or(10000000);let mut budget=asterion_store::owned_inference::Budget::new(memory,work);let mut package=unpack(q,&mut budget,cancel)?;
- let mime=required(q,"mime")?;let sha=required(q,"sha256")?;let original_source=required(q,"sourceRoot")?;let mut before=model(&package,mime,false)?;
+ let mime=required(q,"mime")?;let sha=required(q,"sha256")?;let original_source=required(q,"sourceRoot")?;
+ if mime=="application/vnd.openxmlformats-officedocument.wordprocessingml.document"&&q["operation"]=="cognition.integration.office.observe"&&q["includeEmbeddedRasterSources"]==true{
+  let embedded=docx_rasters::observe(&package,&mut budget,cancel)?;
+  return Ok(json!({"schema":"asterion.control.conventional-office-observation/1","state":"observed","originalSource":original_source,"originalSha256":sha,"mime":mime,"actualPartCount":package.len(),"model":{"kind":"document","actualOriginalEmbeddedRasterSources":embedded},"externalRetrievalPerformed":false,"externalEffectsAuthorized":false,"fullPackageInterpretationEstablished":false}));}
+ let mut before=model(&package,mime,false)?;
  let formula_requested=matches!(q["operation"].as_str(),Some("cognition.integration.office.observe"|"cognition.integration.office.analyze"|"cognition.integration.office.report"));
  let has_formulas=before["worksheets"].as_array().into_iter().flatten().flat_map(|sheet|sheet["cells"].as_array().into_iter().flatten()).any(|cell|cell["formula"].is_string());
  if formula_requested&&has_formulas{

@@ -53,8 +53,14 @@ final class ControlIncidentSnapshotExport {
         // The real process name is not necessary to identify same-app
         // evidence; retain only our known role (or explicitly unknown role).
         String process=raw.optString("process");
-        return result.put("process_role","com.asterion.control".equals(process)?"main":
-            "com.asterion.control:asterion_browser".equals(process)?"browser":"other_control_process");
+        return result.put("process_role",switch(process){
+            case "com.asterion.control" -> "main";
+            case "com.asterion.control:asterion_browser" -> "browser";
+            case "com.asterion.control:asterion_tor" -> "tor";
+            case "com.asterion.control:asterion_vpn_setup" -> "vpn_setup";
+            case "com.asterion.control:assistant_pdf" -> "assistant_pdf";
+            default -> "other_control_process";
+        });
     }
     static final class Snapshot {
         final String selection,sha256,payloadSha256,filename;

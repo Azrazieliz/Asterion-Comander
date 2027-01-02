@@ -9,6 +9,26 @@ import java.util.function.BooleanSupplier;
 final class ControlOfficeSourceProjection {
     static final String XLSX="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",PPTX="application/vnd.openxmlformats-officedocument.presentationml.presentation";
     static boolean supports(String mime){return XLSX.equals(mime)||PPTX.equals(mime);}
+    static final String DOCX="application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    static boolean visualSupports(String mime){return PPTX.equals(mime)||DOCX.equals(mime);}
+    /** The ordinary native DOCX text codec and exact embedded raster observer
+     * share the original selected bytes; neither claims original pagination. */
+    static Projection observeVisualDocument(String root,String mime,byte[] raw,ControlNativeCognition.Kernel kernel,BooleanSupplier cancelled)throws Exception{
+        if(PPTX.equals(mime))return observe(root,mime,raw,kernel,cancelled,true);
+        if(!DOCX.equals(mime)||root==null||root.isBlank()||raw==null||raw.length==0)throw new IllegalArgumentException("exact_original_docx_source_required");
+        long grant=ProjectSourceText.availableHeap()/3,required=Math.multiplyExact((long)raw.length,32L);if(grant<required)throw new ProjectSourceText.ResourceLimit("original_docx_source_resource_not_admitted");
+        String hash=NexusLibraryProtocol.hash(raw);JSONArray bytes=new JSONArray();for(int i=0;i<raw.length;i++){if((i&4095)==0&&cancelled.getAsBoolean())throw new InterruptedException("docx_source_retired");bytes.put(raw[i]&255);}
+        JSONObject budget=new JSONObject().put("memoryBytes",grant).put("work",Math.max(10000000L,Math.multiplyExact((long)raw.length,1024L)));
+        JSONObject decoded=kernel.call(new JSONObject().put("operation","cognition.integration.document.read").put("sourceRoot",root).put("mime",mime).put("sha256",hash).put("bytes",bytes).put("grant",budget));
+        if(cancelled.getAsBoolean())throw new InterruptedException("docx_source_retired");JSONObject doc=decoded.getJSONObject("documentSource");String text=doc.getString("sourceText"),textSha=NexusLibraryProtocol.hash(text.getBytes(StandardCharsets.UTF_8));
+        if(!"asterion.control.native-document-projection/1".equals(decoded.opt("schema"))||!"observed".equals(decoded.opt("state"))||!root.equals(decoded.opt("originalSource"))||!hash.equals(decoded.opt("originalArtifactSha256"))||!root.equals(doc.opt("sourceRoot"))||!hash.equals(doc.opt("sourceRevision"))||!textSha.equals(doc.opt("sourceSha256"))||!Boolean.FALSE.equals(decoded.opt("originalPackageFullyInterpreted"))||!Boolean.FALSE.equals(decoded.opt("externalEffectsAuthorized")))throw new SecurityException("actual_original_docx_text_observation_required");
+        JSONObject media;try{media=kernel.call(new JSONObject().put("operation","cognition.integration.office.observe").put("sourceRoot",root).put("mime",mime).put("sha256",hash).put("bytes",bytes).put("includeEmbeddedRasterSources",true).put("grant",budget));}
+        catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){if(cancelled.getAsBoolean())throw new InterruptedException("docx_source_retired");JSONObject unresolved=new JSONObject().put("schema","asterion.control.original-docx-embedded-raster-sources/1").put("actualEmbeddedMediaInventoryEstablished",false).put("actualSourceMedia",new JSONArray()).put("actualUnresolvedPictureReferences",new JSONArray().put(new JSONObject().put("reason","Original internal drawing inventory unavailable under native resource or format support"))).put("fullDocumentRendered",false).put("externalRetrievalPerformed",false).put("externalEffectsAuthorized",false);return new Projection(text,hash,textSha,new JSONObject().put("kind","document").put("actualOriginalEmbeddedRasterSources",unresolved).put("nativeMainBodyTextCoverage",doc.getJSONObject("coverage")));}
+        if(cancelled.getAsBoolean())throw new InterruptedException("docx_source_retired");
+        if(!"asterion.control.conventional-office-observation/1".equals(media.opt("schema"))||!"observed".equals(media.opt("state"))||!root.equals(media.opt("originalSource"))||!mime.equals(media.opt("mime"))||!hash.equals(media.opt("originalSha256"))||!Boolean.FALSE.equals(media.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(media.opt("externalRetrievalPerformed"))||!Boolean.FALSE.equals(media.opt("fullPackageInterpretationEstablished")))throw new SecurityException("actual_original_docx_raster_observation_required");
+        JSONObject model=media.getJSONObject("model");if(!"document".equals(model.opt("kind")))throw new SecurityException("original_docx_model_changed");
+        return new Projection(text,hash,textSha,model.put("nativeMainBodyTextCoverage",doc.getJSONObject("coverage")));
+    }
     record Projection(String text,String originalSha256,String textSha256,JSONObject model){}
     static JSONObject analyzeSpreadsheet(String root,byte[] raw,String objective,ControlNativeCognition.Kernel kernel,BooleanSupplier cancelled)throws Exception{
         if(root==null||root.isBlank()||raw==null||raw.length==0||objective==null||objective.isBlank())throw new IllegalArgumentException("exact_original_workbook_objective_required");

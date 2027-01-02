@@ -12,7 +12,7 @@ def section(begin, end):
 
 def test_renderer_death_retires_only_the_callback_view_and_does_not_dispatch():
     gone = section("private boolean retireFailedRenderer(", "private View createRendererRecovery(")
-    assert "return retireFailedRenderer(tab,web);" in SOURCE
+    assert "return retireFailedRenderer(tab,web,detail);" in SOURCE
     assert "if(index<0||web!=tab.web)return true;" in gone
     assert "tab.committedUrl=null;" in gone
     assert "workerShield.detach(web,tab.privateProfile)" in gone

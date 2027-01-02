@@ -468,72 +468,118 @@ public final class ControlAccessibilityService extends AccessibilityService {
    * closed if the original task or its card cannot be identified.
    */
   JSONObject requestChatForeground(){
-    final CountDownLatch done=new CountDownLatch(1);
-    final JSONObject[] output={new JSONObject()};
-    main.post(()->{
+    final PartnerRemoteAuthority.Scope original;
+    try{original=PartnerRemoteAuthority.capture(this);}
+    catch(SecurityException changed){return restorationResult(false,false,false,"not_dispatched","Original foreground authorization changed");}
+    java.util.function.BooleanSupplier current=()->{
       try{
+        PartnerRemoteAuthority.check(original);
+        if(original!=null&&!ControlSecurityPolicy.canTool(this,"control_phone_chat_direct")){
+          original.retire();return false;
+        }
+        return active==this;
+      }catch(SecurityException changed){return false;}
+    };
+    return requestChatForeground(current,current);
+  }
+  JSONObject requestChatForeground(java.util.function.BooleanSupplier initial,java.util.function.BooleanSupplier current){
+    final AppLaunchAdmission admission=new AppLaunchAdmission();
+    final CountDownLatch done=new CountDownLatch(1);
+    final JSONObject[] output={null};
+    boolean posted=main.post(()->{
+      boolean deferred=false;
+      try{
+        if(!admission.current(()->active==this&&initial.getAsBoolean())){
+          output[0]=restorationResult(false,false,false,"not_dispatched","Original foreground request withdrawn");return;
+        }
         AccessibilityNodeInfo root=getRootInActiveWindow();
         String pkg=root==null||root.getPackageName()==null?
           "":root.getPackageName().toString();
         if("com.openai.chatgpt".equals(pkg)){
-          output[0]=new JSONObject().put("requested",false)
-            .put("already_foreground",true).put("existing_task_preserved",true);
-          done.countDown();return;
-        }
-        if(isSamsungRecents(root,0)){
-          activateExistingChatTask(output,done);
+          if(admission.current(()->active==this&&initial.getAsBoolean()))
+            output[0]=restorationResult(false,true,false,"already_foreground","Existing ChatGPT task is foreground");
           return;
         }
-        if(!performGlobalAction(GLOBAL_ACTION_RECENTS)){
-          output[0]=new JSONObject().put("requested",false)
-            .put("reason","Could not open recent tasks; original ChatGPT conversation preserved");
-          done.countDown();return;
+        if(verifiedRecents(root)){
+          activateExistingChatTask(output,admission,()->active==this&&initial.getAsBoolean());
+          return;
         }
-        // Give SystemUI a short native transition before reading the card.
-        // A successful Recents gesture alone never authorizes a new message.
-        main.postDelayed(()->activateExistingChatTask(output,done),420L);
+        if(!admission.claim(()->active==this&&initial.getAsBoolean())){
+          output[0]=restorationResult(false,false,false,"not_dispatched","Original foreground request withdrawn");return;
+        }
+        if(!performGlobalAction(GLOBAL_ACTION_RECENTS)){
+          output[0]=restorationResult(false,false,true,"restore_not_verified","Could not open recent tasks; original ChatGPT conversation preserved");return;
+        }
+        // The admitted Recents navigation is not a task selection. Its
+        // delayed click needs the same live authority, and can be withdrawn.
+        deferred=main.postDelayed(()->{
+          try{activateExistingChatTask(output,admission,()->active==this&&current.getAsBoolean());}
+          finally{admission.finish();done.countDown();}
+        },420L);
+        if(!deferred)output[0]=restorationResult(false,false,true,"outcome_unknown","Recent-task restoration outcome uncertain");
       }catch(Exception e){
-        try{output[0]=new JSONObject().put("requested",false)
-          .put("reason","Original ChatGPT task unavailable: "+e.getClass().getSimpleName());}
-        catch(Exception ignored){}
-        done.countDown();
+        output[0]=restorationResult(false,false,admission.attempted(),admission.attempted()?"outcome_unknown":"not_dispatched",
+          admission.attempted()?"Original ChatGPT task restoration outcome uncertain":"Original ChatGPT task unavailable");
+      }finally{
+        if(!deferred){admission.finish();done.countDown();}
       }
     });
-    try{if(!done.await(3,TimeUnit.SECONDS)){
-      JSONObject timeout=new JSONObject();
-      try{timeout.put("requested",false)
-        .put("reason","Original ChatGPT task restoration timed out");}
-      catch(Exception ignored){}
-      return timeout;
-    }}
-    catch(InterruptedException e){Thread.currentThread().interrupt();return new JSONObject();}
-    return output[0];
+    if(!posted){admission.withdraw();return restorationResult(false,false,false,"not_dispatched","Original task restoration was not queued");}
+    boolean finished;
+    try{finished=done.await(3,TimeUnit.SECONDS);}
+    catch(InterruptedException stopped){Thread.currentThread().interrupt();finished=false;}
+    if(!finished){
+      boolean attempted=admission.withdraw();
+      return restorationResult(false,false,attempted,attempted?"outcome_unknown":"not_dispatched",
+        attempted?"Original ChatGPT task restoration outcome uncertain; inspect foreground":"Original ChatGPT task restoration timed out before dispatch; queued request withdrawn");
+    }
+    return output[0]!=null?output[0]:restorationResult(false,false,admission.attempted(),
+      admission.attempted()?"outcome_unknown":"not_dispatched","Original task restoration unavailable");
   }
-  private void activateExistingChatTask(JSONObject[] output,CountDownLatch done){
+  private static JSONObject restorationResult(boolean requested,boolean foreground,boolean attempted,String state,String reason){
+    JSONObject result=new JSONObject();
     try{
-      AccessibilityNodeInfo root=getRootInActiveWindow();
-      if(!isSamsungRecents(root,0)){
-        output[0]=new JSONObject().put("requested",false)
-          .put("reason","Recent tasks view could not be verified; no new-chat intent used");
-        return;
+      result.put("requested","outcome_unknown".equals(state)?JSONObject.NULL:requested)
+        .put("already_foreground",foreground).put("verified_foreground",foreground)
+        .put("existing_task_preserved",requested||foreground).put("dispatch_attempted",attempted)
+        .put("status",state).put("retry_safe",false).put("reason",reason);
+    }catch(Exception ignored){}
+    return result;
+  }
+  private void activateExistingChatTask(JSONObject[] output,AppLaunchAdmission admission,
+      java.util.function.BooleanSupplier current){
+    try{
+      if(!admission.current(current)){
+        output[0]=restorationResult(false,false,admission.attempted(),admission.attempted()?"outcome_unknown":"not_dispatched","Original task selection withdrawn");return;
       }
-      AccessibilityNodeInfo card=findChatRecentCard(root,0,new int[]{0});
+      AccessibilityNodeInfo root=getRootInActiveWindow();
+      if(!verifiedRecents(root)){
+        output[0]=restorationResult(false,false,admission.attempted(),"restore_not_verified",
+          "Recent tasks view could not be verified; no new-chat intent used");return;
+      }
+      AccessibilityNodeInfo card=findChatRecentCard(root);
       if(card==null){
-        output[0]=new JSONObject().put("requested",false)
-          .put("reason","Existing ChatGPT task card not visible; refusing new conversation");
-        return;
+        output[0]=restorationResult(false,false,admission.attempted(),"restore_not_verified",
+          "Existing ChatGPT task card not visible or unique; refusing new conversation");return;
+      }
+      if(!admission.claim(current)){
+        output[0]=restorationResult(false,false,admission.attempted(),admission.attempted()?"outcome_unknown":"not_dispatched","Original task selection withdrawn");return;
       }
       boolean clicked=card.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-      output[0]=new JSONObject().put("requested",clicked)
-        .put("existing_task_preserved",clicked)
-        .put("verified_foreground",false)
-        .put("reason",clicked?"Existing ChatGPT task selected; verifying foreground":
-          "Could not select existing ChatGPT task; no launch-intent fallback");
+      output[0]=restorationResult(clicked,false,true,clicked?"requested":"restore_not_verified",
+        clicked?"Existing ChatGPT task selected; verifying foreground":"Could not select existing ChatGPT task; no launch-intent fallback");
     }catch(Exception e){
-      try{output[0]=new JSONObject().put("requested",false)
-        .put("reason","Recent-task restoration failed: "+e.getClass().getSimpleName());}
-      catch(Exception ignored){}
-    }finally{done.countDown();}
+      output[0]=restorationResult(false,false,admission.attempted(),admission.attempted()?"outcome_unknown":"not_dispatched",
+        "Recent-task restoration unavailable");
+    }
+  }
+  private boolean verifiedRecents(AccessibilityNodeInfo root){
+    if(root==null||root.getPackageName()==null)return false;
+    String pkg=root.getPackageName().toString();
+    // A normal app can imitate the text 'Close all'. Require Android's
+    // SystemUI or the owner's Samsung launcher as the actual active root.
+    if(!"com.android.systemui".equals(pkg)&&!"com.sec.android.app.launcher".equals(pkg))return false;
+    return isSamsungRecents(root,0);
   }
   private boolean isSamsungRecents(AccessibilityNodeInfo node,int depth){
     if(node==null||depth>25)return false;
@@ -547,26 +593,31 @@ public final class ControlAccessibilityService extends AccessibilityService {
       if(isSamsungRecents(node.getChild(i),depth+1))return true;
     return false;
   }
-  private AccessibilityNodeInfo findChatRecentCard(AccessibilityNodeInfo node,
-      int depth,int[] checked){
-    if(node==null||depth>25||checked[0]++>400)return null;
+  private AccessibilityNodeInfo findChatRecentCard(AccessibilityNodeInfo root){
+    java.util.HashSet<AccessibilityNodeInfo> matches=new java.util.HashSet<>();
+    if(!collectChatRecentCards(root,0,new int[]{0},matches)||matches.size()!=1)return null;
+    return matches.iterator().next();
+  }
+  private boolean collectChatRecentCards(AccessibilityNodeInfo node,int depth,int[] checked,
+      java.util.Set<AccessibilityNodeInfo> matches){
+    if(node==null)return true;
+    if(depth>25||checked[0]++>=400)return false; // incomplete tree is not a proof of uniqueness
     if(node.isVisibleToUser()){
       for(CharSequence value:new CharSequence[]{node.getText(),node.getContentDescription()}){
-        if(value==null)continue;
-        if(!"chatgpt".equalsIgnoreCase(value.toString().trim()))continue;
+        if(value==null||!"chatgpt".equalsIgnoreCase(value.toString().trim()))continue;
         AccessibilityNodeInfo cursor=node;
         for(int i=0;i<4&&cursor!=null;i++){
-          if(cursor.isVisibleToUser()&&cursor.isEnabled()&&cursor.isClickable())
-            return cursor;
+          if(cursor.isVisibleToUser()&&cursor.isEnabled()&&cursor.isClickable()){
+            matches.add(cursor);break;
+          }
           cursor=cursor.getParent();
         }
       }
     }
-    for(int i=0;i<node.getChildCount()&&checked[0]<400;i++){
-      AccessibilityNodeInfo match=findChatRecentCard(node.getChild(i),depth+1,checked);
-      if(match!=null)return match;
-    }
-    return null;
+    if(matches.size()>1)return false;
+    for(int i=0;i<node.getChildCount();i++)
+      if(!collectChatRecentCards(node.getChild(i),depth+1,checked,matches))return false;
+    return true;
   }
   JSONObject sendChatMessage(String message) {
     if(message==null||message.isEmpty()||message.length()>12000)

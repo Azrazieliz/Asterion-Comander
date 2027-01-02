@@ -630,8 +630,7 @@ public final class AgentService extends Service {
       catch(Exception e){json(out,400,error("Application catalogue unavailable"));}return;
     }
     if(method.equals("POST")&&path.equals("/apps/launch")){
-      try{json(out,200,AppCatalog.requestLaunch(this,body.getString("package")));}
-      catch(Exception e){json(out,400,error(e.getMessage()));}return;
+      partnerHttp(s,out,auth,method,path,()->AppCatalog.requestLaunch(this,body.getString("package")));return;
     }
     if(method.equals("GET")&&path.equals("/network/status")){
       try{json(out,200,TransportConnectivity.report(this));}
@@ -689,9 +688,8 @@ public final class AgentService extends Service {
         ControlAccessibilityService control=ControlAccessibilityService.active;
         if(control==null){json(out,503,error("Accessibility permission unavailable"));return;}
         if(!"com.openai.chatgpt".equals(control.currentPackage())){
-          JSONObject requested=control.requestChatForeground();
-          json(out,200,new JSONObject().put("sent",false)
-            .put("stage","foreground_requested").put("details",requested));
+          partnerHttp(s,out,auth,method,path,()->new JSONObject().put("sent",false)
+            .put("stage","foreground_requested").put("details",control.requestChatForeground()));
         }else{
           JSONObject keyboard=control.prepareChatKeyboard();
           if(!keyboard.optBoolean("ready",false)){

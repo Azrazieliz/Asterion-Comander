@@ -91,6 +91,42 @@ class InventoryExportTest(unittest.TestCase):
             "next_after": self.items[1]["path"], "has_more": False,
         }))
 
+    def test_reviewed_revision_is_pinned_through_every_page_and_resume(self):
+        revision="a"*64
+        calls=[]
+        pack={"ok":True,"owner_approved":True,"capabilities_available":True,
+              "package":inventory.PACKAGE,"authority_revision":revision,
+              "actions":[{"name":"rounder.inventory.meta"},{"name":inventory.PAGE_ACTION}]}
+        def transport(route,method,payload,timeout):
+            calls.append((route,dict(payload)))
+            if route=="/app-bridge/capabilities":return Reply(pack)
+            self.assertEqual(route,"/app-bridge/invoke-pinned")
+            self.assertEqual(payload["expected_authority_revision"],revision)
+            return self.transport("/app-bridge/invoke",method,payload,timeout)
+        with tempfile.TemporaryDirectory() as work, patch.object(inventory,"request",side_effect=transport):
+            selected=inventory.exact_inventory_revision()
+            meta=inventory.wait_for_inventory(5,0.5,selected)
+            with self.assertRaisesRegex(inventory.ExportError,"page limit"):
+                inventory.collect(meta,Path(work),"both",1)
+            before=len(calls)
+            with self.assertRaisesRegex(inventory.ExportError,"capability revision"):
+                inventory.collect(dict(meta,**{inventory.CONTROL_REVISION:"b"*64}),Path(work),"both",4)
+            self.assertEqual(len(calls),before)
+            result=inventory.collect(meta,Path(work),"both",4)
+            self.assertEqual(result["entries"],2)
+            self.assertEqual(self.cursors,["",self.items[0]["path"]])
+            self.assertEqual(len([c for c in calls if c[0]=="/app-bridge/invoke-pinned"]),3)
+
+    def test_changed_revision_cannot_reconcile_original_page(self):
+        pack={"ok":True,"owner_approved":True,"capabilities_available":True,
+              "package":inventory.PACKAGE,"authority_revision":"b"*64,
+              "actions":[{"name":"rounder.inventory.meta"},{"name":inventory.PAGE_ACTION}]}
+        with patch.object(inventory,"request",return_value=Reply(pack)) as transport:
+            with self.assertRaisesRegex(inventory.ExportError,"capability revision"):
+                inventory.status_for("rounder-export-"+"c"*32,inventory.PAGE_ACTION,authority_revision="a"*64)
+            self.assertEqual(transport.call_count,1)
+            self.assertEqual(transport.call_args.args[0],"/app-bridge/capabilities")
+
     def test_complete_json_and_csv_with_existing_control_route(self):
         with tempfile.TemporaryDirectory() as work:
             with patch.object(inventory, "request", side_effect=self.transport):

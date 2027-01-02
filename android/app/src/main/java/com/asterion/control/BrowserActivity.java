@@ -348,6 +348,14 @@ public final class BrowserActivity extends Activity {
                 if(!restoreInitialTab(url,BrowserNavigationPolicy.bundleRecovery(hasRecovery,restoredUrls.size(),recovery,index)))return;
                 index++;
             }
+            if(tabs.size()==restoredUrls.size()&&saved.containsKey("renderer_incident_pending")){
+                try{
+                    List<?> incidents=saved.getIntegerArrayList("renderer_incident_pending");
+                    if(incidents!=null&&incidents.size()==tabs.size()&&incidents.stream().allMatch(v->Integer.valueOf(0).equals(v)||Integer.valueOf(1).equals(v)))
+                        for(int i=0;i<tabs.size();i++)
+                            tabs.get(i).rendererIncidentPending=BrowserRendererEvidence.restorePending(tabs.get(i).manualCheckpoint,tabs.size(),incidents.size(),incidents.get(i),true);
+                }catch(ClassCastException unreadable){/* Ambiguous provenance never claims renderer recovery. */}
+            }
             if(!tabs.isEmpty()){
                 int selected=Math.min(tabs.size()-1,Math.max(0,saved.getInt("current",0)));
                 if(tabs.size()==restoredUrls.size()&&saved.containsKey("regular_desktop")){
@@ -540,7 +548,7 @@ public final class BrowserActivity extends Activity {
                 tab.failure=null;
                 tab.preview=null;tab.previewUrl=null;
                 tab.pageUrl=url;
-                if(START.equals(url)){tab.savedUrl=START;tab.completedRestoreUrl=START;tab.manualCheckpoint=false;}
+                if(START.equals(url)){tab.savedUrl=START;tab.completedRestoreUrl=START;tab.manualCheckpoint=false;tab.rendererIncidentPending=false;}
                 applyNavigationFailure(tab,tab.failures.start(url,android.os.SystemClock.elapsedRealtime()));
                 tab.blocked.set(0);
                 if(current()==tab){
@@ -550,7 +558,7 @@ public final class BrowserActivity extends Activity {
                 }
             }
             @Override public boolean onRenderProcessGone(WebView web,android.webkit.RenderProcessGoneDetail detail){
-                return retireFailedRenderer(tab,web);
+                return retireFailedRenderer(tab,web,detail);
             }
             @Override public void onReceivedSslError(WebView web, SslErrorHandler handler, SslError error) {
                 handler.cancel();
@@ -776,6 +784,7 @@ public final class BrowserActivity extends Activity {
         tab.priorSavedUrl=tab.savedUrl;
         tab.priorCompletedRestoreUrl=tab.completedRestoreUrl;
         tab.priorManualCheckpoint=tab.manualCheckpoint;
+        tab.priorRendererIncidentPending=tab.rendererIncidentPending;
         tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl());
         tab.historyVisitKey=null;
         tab.visitPending=tab.privateProfile==null;
@@ -805,9 +814,12 @@ public final class BrowserActivity extends Activity {
         // If a terminal error arrived after the provisional visual commit,
         // roll back that route while leaving the failure visible in this tab.
         if(evidence.url.equals(tab.committedUrl))tab.savedUrl=tab.priorSavedUrl;
-        if(evidence.url.equals(tab.committedUrl)&&evidence.url.equals(tab.completedRestoreUrl)){
+        if(evidence.url.equals(tab.committedUrl)&&!tab.visitPending&&safeSessionUrl(evidence.url).equals(tab.completedRestoreUrl)){
             tab.completedRestoreUrl=tab.priorCompletedRestoreUrl;
             tab.manualCheckpoint=tab.priorManualCheckpoint;
+            if(!tab.rendererIncidentPending&&tab.priorRendererIncidentPending&&tab.privateProfile==null)
+                ControlEventJournal.write(this,"browser_renderer_recovery_failure","webview_renderer","failed","completion_invalidated",0);
+            tab.rendererIncidentPending=tab.priorRendererIncidentPending;
         }
         tab.committedUrl=null;
         tab.title.clear();
@@ -897,9 +909,10 @@ public final class BrowserActivity extends Activity {
     private int rendererRecoveryIndex;
     /** A dead Android WebView cannot be resumed or navigated. Retire only
      * the view named by this callback; Android reports each affected view. */
-    private boolean retireFailedRenderer(BrowserTab tab,WebView web){
+    private boolean retireFailedRenderer(BrowserTab tab,WebView web,android.webkit.RenderProcessGoneDetail detail){
         int index=tabs.indexOf(tab);
         if(index<0||web!=tab.web)return true;
+        String observedReason=BrowserRendererEvidence.exitReason(detail==null?null:detail.didCrash());
         fullscreenMedia.end(tab);
         cancelFileUploadFor(tab);cancelScriptDialogFor(tab);cancelOfflineCaptureFor(tab);
         boolean selected=current()==tab;
@@ -932,6 +945,7 @@ public final class BrowserActivity extends Activity {
                 BrowserTab replacement=restoreTab(tab.completedRestoreUrl,true);
                 tabs.remove(tabs.size()-1);tabs.add(index,replacement);
                 replacement.desktop=tab.desktop;replacement.group=tab.group;
+                replacement.rendererIncidentPending=true;
                 if(tab.addressDraft.typed()!=null){
                     replacement.addressDraft.edit(tab.addressDraft.typed());
                     replacement.addressDraft.selection(tab.addressDraft.start(),tab.addressDraft.end());
@@ -951,6 +965,11 @@ public final class BrowserActivity extends Activity {
             active=replaced?index:-1;
         }
         if(stopAddressEditor)leaveAddressEdit();
+        // One ordinary affected view callback is an observation, not an
+        // independently identified renderer process. Never retain private-tab
+        // incidents or URLs, cookies, form contents, titles, or raw messages.
+        if(tab.privateProfile==null)ControlEventJournal.write(this,"browser_renderer_view_failure",
+            "webview_renderer","failed",observedReason,0);
         persistTabs();
         if(rendererRefreshQueued||isFinishing()||isDestroyed())return true;
         rendererRefreshQueued=true;
@@ -1494,7 +1513,7 @@ public final class BrowserActivity extends Activity {
         tab.pageUrl=url;
         applyViewportMode(tab);
         if(START.equals(url)){
-            tab.savedUrl=START;tab.completedRestoreUrl=START;tab.manualCheckpoint=false;
+            tab.savedUrl=START;tab.completedRestoreUrl=START;tab.manualCheckpoint=false;tab.rendererIncidentPending=false;
             tab.web.stopLoading();tab.web.loadUrl(START);showTab(active);
         }else{
             attachAddressToPage();
@@ -3603,11 +3622,13 @@ public final class BrowserActivity extends Activity {
     }
     private void persistTabs(){
         if(interruptedRestore)return;
-        JSONArray saved=new JSONArray(),recovery=new JSONArray(),groups=new JSONArray();
+        JSONArray saved=new JSONArray(),recovery=new JSONArray(),groups=new JSONArray(),incidents=new JSONArray();
         for(BrowserTab tab:tabs)if(tab.privateProfile==null){
             saved.put(safeSessionUrl(tab.completedRestoreUrl));recovery.put(tab.manualCheckpoint);groups.put(tab.group);
+            incidents.put(tab.manualCheckpoint&&tab.rendererIncidentPending);
         }
         browserPrefs.edit().putString("tabs",saved.toString()).putString("renderer_recovery",recovery.toString())
+            .putString("renderer_incident_pending",incidents.toString())
             .putString("regular_groups",groups.toString()).putInt("active",normalActiveIndex()).apply();
     }
     private int normalActiveIndex(){
@@ -3666,6 +3687,15 @@ public final class BrowserActivity extends Activity {
             for(int i=0;i<stored.length()&&tabs.size()<MAX_TABS;i++){
                 if(!restoreInitialTab(stored.optString(i,START),BrowserNavigationPolicy.diskRecovery(hasRecovery,stored.length(),
                     recovery==null?0:recovery.length(),recovery==null?null:recovery.opt(i))))return;
+            }
+            if(tabs.size()==stored.length()&&browserPrefs.contains("renderer_incident_pending")){
+                try{
+                    JSONArray incidents=new JSONArray(browserPrefs.getString("renderer_incident_pending","[]"));
+                    boolean aligned=incidents.length()==tabs.size();
+                    for(int i=0;i<incidents.length();i++)if(!(incidents.opt(i) instanceof Boolean))aligned=false;
+                    if(aligned)for(int i=0;i<tabs.size();i++)
+                        tabs.get(i).rendererIncidentPending=BrowserRendererEvidence.restorePending(tabs.get(i).manualCheckpoint,tabs.size(),incidents.length(),incidents.opt(i),false);
+                }catch(org.json.JSONException|ClassCastException unreadable){/* No exact provenance; no renderer attribution. */}
             }
             if(tabs.size()==stored.length()&&browserPrefs.contains("regular_groups")){
                 try{
@@ -3730,8 +3760,11 @@ public final class BrowserActivity extends Activity {
         // show a loading screen at this exact URL. Recapture only when this
         // tab is visible again, never from a sibling's active viewport.
         tab.preview=null;tab.previewUrl=null;
+        String observedRecovery=BrowserRendererEvidence.completedReason(tab.rendererIncidentPending&&tab.manualCheckpoint,
+            tab.completedRestoreUrl,tab.committedUrl);
         tab.completedRestoreUrl=safeSessionUrl(tab.committedUrl);
-        tab.manualCheckpoint=false;
+        tab.manualCheckpoint=false;tab.rendererIncidentPending=false;
+        if(!observedRecovery.isEmpty())ControlEventJournal.write(this,"browser_renderer_recovery","webview_renderer","completed",observedRecovery,0);
         tab.historyVisitKey=rememberPage(tab.committedUrl,tab.title.forPage(tab.committedUrl,tab.committedUrl));
     }
     /** A repeated callback can refine the metadata of an existing visit,
@@ -4746,14 +4779,16 @@ public final class BrowserActivity extends Activity {
         super.onSaveInstanceState(out);
         if(interruptedRestore)return;
         ArrayList<String> urls=new ArrayList<>(),groups=new ArrayList<>();
-        ArrayList<Integer> recovery=new ArrayList<>(),desktop=new ArrayList<>();
+        ArrayList<Integer> recovery=new ArrayList<>(),desktop=new ArrayList<>(),incidents=new ArrayList<>();
         for(BrowserTab tab:tabs)if(tab.privateProfile==null){
             urls.add(safeSessionUrl(tab.completedRestoreUrl));recovery.add(tab.manualCheckpoint?1:0);
+            incidents.add(tab.manualCheckpoint&&tab.rendererIncidentPending?1:0);
             desktop.add(tab.desktop?1:0);groups.add(tab.group);
         }
         out.putStringArrayList("urls",urls);
         out.putStringArrayList("regular_groups",groups);
         out.putIntegerArrayList("renderer_recovery",recovery);
+        out.putIntegerArrayList("renderer_incident_pending",incidents);
         if(desktop.contains(1))out.putIntegerArrayList("regular_desktop",desktop);
         ArrayList<Integer> order=regularSelectionSlots();
         if(order.size()>1)out.putIntegerArrayList("regular_selection",order);
@@ -4823,7 +4858,7 @@ public final class BrowserActivity extends Activity {
         // The visible recovery UI goes away on navigation, but its saved
         // URL must still require manual reopen until a page completes or
         // the owner returns Home. Roll the flag back with that URL.
-        boolean manualCheckpoint,priorManualCheckpoint;
+        boolean manualCheckpoint,priorManualCheckpoint,rendererIncidentPending,priorRendererIncidentPending;
         boolean restorePending,visitPending,rendererRecovery;
         BrowserTab(WebView view,String profile){web=view;privateProfile=profile;mobileUserAgent=view.getSettings().getUserAgentString();}
     }

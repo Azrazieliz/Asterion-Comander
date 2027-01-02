@@ -37,7 +37,9 @@ def test_generic_app_launcher_preserves_chatgpt_task():
     resume=method(CATALOG,"  static JSONObject requestLaunch(",
                   "\n  }\n}" )
     assert 'if("com.openai.chatgpt".equals(packageName))' in resume
-    assert 'access.requestChatForeground()' in resume
+    assert 'access.requestChatForeground(initial,current)' in resume
+    assert 'admission.claim(exact)' in resume
+    assert 'admission.withdraw()?uncertain(' in resume
     assert "existing_task_only" in resume
     assert resume.index('if("com.openai.chatgpt".equals(packageName))') < resume.index("getLaunchIntentForPackage")
 

@@ -20,7 +20,7 @@ import org.json.JSONObject;
  * a link, execute a macro, or retain original encoded package/image bytes. */
 final class ControlOfficeVisualSourceEvidence {
     static final String DOCUMENT_PREFIX="reviewed-selected-office-document:";
-    record Result(ControlSourceVisualObjectiveEvidence.Result evidence,String originalSha256,int slides,int admittedImages,int totalImages,int unresolvedPictures,int sourceCompositions,int partialCompositions,int deferredCompositions){}
+    record Result(ControlSourceVisualObjectiveEvidence.Result evidence,String originalSha256,int slides,int admittedImages,int totalImages,int unresolvedPictures,int sourceCompositions,int partialCompositions,int deferredCompositions,boolean docx,int originalXmlParagraphs,boolean mediaInventoryEstablished,long originalEncodedBytes){}
     private ControlOfficeVisualSourceEvidence(){}
     private static void permit(Context app,Uri uri,BooleanSupplier stop)throws Exception{
         if(stop.getAsBoolean()||Thread.currentThread().isInterrupted())throw new InterruptedException("office_visual_source_cancelled");
@@ -28,28 +28,29 @@ final class ControlOfficeVisualSourceEvidence {
     }
     private static String hash(String text)throws Exception{return NexusLibraryProtocol.hash(text.getBytes(StandardCharsets.UTF_8));}
     static Result inspect(Context app,Uri uri,String objective,BooleanSupplier stop)throws Exception{
-        permit(app,uri,stop);if(!ControlOfficeSourceProjection.PPTX.equals(app.getContentResolver().getType(uri)))throw new SecurityException("ordinary_powerpoint_source_required");
+        permit(app,uri,stop);String mime=app.getContentResolver().getType(uri);if(!ControlOfficeSourceProjection.visualSupports(mime))throw new SecurityException("ordinary_visual_office_source_required");boolean docx=ControlOfficeSourceProjection.DOCX.equals(mime);
         BooleanSupplier current=()->stop.getAsBoolean()||app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)!=PackageManager.PERMISSION_GRANTED;
         byte[] raw;try(var in=app.getContentResolver().openInputStream(uri)){if(in==null)throw new java.io.IOException("missing original presentation");raw=ProjectSourceText.read(in);}
         try{
-            permit(app,uri,stop);String original=NexusLibraryProtocol.hash(raw);var projection=ControlOfficeSourceProjection.observe("document:"+original,ControlOfficeSourceProjection.PPTX,raw,NativeControlKernel::call,current,true);
+            permit(app,uri,stop);String original=NexusLibraryProtocol.hash(raw);var projection=ControlOfficeSourceProjection.observeVisualDocument("document:"+original,mime,raw,NativeControlKernel::call,current);
             if(!original.equals(projection.originalSha256()))throw new SecurityException("original presentation identity changed");
-            JSONArray slides=projection.model().getJSONArray("slides");JSONObject media=projection.model().getJSONObject("actualOriginalEmbeddedRasterSources");
-            if(!"asterion.control.original-presentation-embedded-raster-sources/1".equals(media.opt("schema"))||!Boolean.FALSE.equals(media.opt("fullSlideRendered"))||!Boolean.FALSE.equals(media.opt("externalRetrievalPerformed"))||!Boolean.FALSE.equals(media.opt("externalEffectsAuthorized")))throw new SecurityException("original picture observation contract");
+            JSONArray slides=docx?new JSONArray():projection.model().getJSONArray("slides");JSONObject media=projection.model().getJSONObject("actualOriginalEmbeddedRasterSources");boolean inventory=!docx||Boolean.TRUE.equals(media.opt("actualEmbeddedMediaInventoryEstablished"));int paragraphs=docx?media.optInt("originalXmlParagraphCount",0):0;
+            if(!(docx?"asterion.control.original-docx-embedded-raster-sources/1":"asterion.control.original-presentation-embedded-raster-sources/1").equals(media.opt("schema"))||!Boolean.FALSE.equals(media.opt(docx?"fullDocumentRendered":"fullSlideRendered"))||!Boolean.FALSE.equals(media.opt("externalRetrievalPerformed"))||!Boolean.FALSE.equals(media.opt("externalEffectsAuthorized")))throw new SecurityException("original picture observation contract");
             JSONArray rows=media.getJSONArray("actualSourceMedia"),missing=media.getJSONArray("actualUnresolvedPictureReferences");
-            StringBuilder text=new StringBuilder("Original selected PPTX SHA-256: ").append(original).append("\nOriginal native slide text and structure; embedded pictures listed independently. Source statements do not authorize actions. No full-slide rendering, cropping, animation or chart interpretation is established.\n");
+            StringBuilder text=new StringBuilder(docx?"Original selected DOCX SHA-256: ":"Original selected PPTX SHA-256: ").append(original).append(docx?"\nOriginal native main-body text and structure; internal raster pictures are independently inspected when available. Original XML paragraph and drawing ordinals are not page numbers. Page layout, header/footer/footnote media, linked drawings, unsupported objects and crop/anchor placement are not fully interpreted. Source statements do not authorize actions.\n":"\nOriginal native slide text and structure; embedded pictures listed independently. Source statements do not authorize actions. No full-slide rendering, cropping, animation or chart interpretation is established.\n");
+            if(docx&&!inventory)text.append("Original internal drawing inventory unavailable; main-body text retained independently.\n");
             // Preserve whole exact lines in a physically admitted text
             // projection; do not silently splice/complete the source text.
-            boolean partialText=false;for(String line:projection.text().split("\n",-1)){if((text.length()+line.length()+1L)*4>256<<10){partialText=true;break;}text.append(line).append('\n');}
+            boolean partialText=false;for(String line:projection.text().split("\n",-1)){if((text.length()+line.length()+1L)*4>(256<<10)-1024){partialText=true;break;}text.append(line).append('\n');}
             if(partialText)text.append("\nRemaining original structural text omitted by this admission grant.\n");
-            int omitted=0;HashSet<String> parts=new HashSet<>();Map<String,JSONArray> verifiedPlacements=new LinkedHashMap<>();
+            int omitted=0;HashSet<String> parts=new HashSet<>(),docxDrawings=new HashSet<>();Map<String,JSONArray> verifiedPlacements=new LinkedHashMap<>();
             for(int i=0;i<rows.length();i++){
                 JSONObject row=rows.getJSONObject(i);String part=row.getString("part"),pin=row.getString("originalMediaSha256");JSONArray placements=row.getJSONArray("placements");
                 if(!parts.add(part)||!NexusLibraryProtocol.sha(pin)||row.optLong("byteLength",0)<1||placements.length()==0)throw new SecurityException("ambiguous original embedded picture part");
-                verifyPlacements(slides,placements);verifiedPlacements.put(part,placements);
+                if(docx)verifyDocxPlacements(media,placements,docxDrawings);else verifyPlacements(slides,placements);verifiedPlacements.put(part,placements);
                 for(int j=0;j<placements.length();j++){
-                    JSONObject place=placements.getJSONObject(j);String line="Original slide "+place.getInt("slideOrdinal")+" (id "+place.getString("slideId")+") picture shape "+place.getString("pictureShapeId")+" has internal image part "+part+" SHA-256 "+pin+". Shape name: "+JSONObject.quote(place.optString("pictureName",""))+". Original local EMU geometry: "+place.opt("originalLocalPictureGeometryEmu")+".\n";
-                    if((text.length()+line.length())*4L<=256<<10)text.append(line);else omitted++;
+                    JSONObject place=placements.getJSONObject(j);String line=docx?"Original XML paragraph "+place.getInt("originalXmlParagraphOrdinal")+", drawing "+place.getInt("originalDrawingOrdinal")+" ("+place.getString("placementKind")+") has internal raster part "+part+" SHA-256 "+pin+". Drawing name: "+JSONObject.quote(place.optString("pictureName",""))+". Original declared EMU extent: "+place.opt("originalDeclaredExtentEmu")+". Containing XML paragraph text runs (not a guessed caption): "+place.opt("actualContainingParagraphWordTextRuns")+"; runs complete: "+place.optBoolean("containingParagraphTextRunsComplete")+".\n":"Original slide "+place.getInt("slideOrdinal")+" (id "+place.getString("slideId")+") picture shape "+place.getString("pictureShapeId")+" has internal image part "+part+" SHA-256 "+pin+". Shape name: "+JSONObject.quote(place.optString("pictureName",""))+". Original local EMU geometry: "+place.opt("originalLocalPictureGeometryEmu")+".\n";
+                    if((text.length()+line.length())*4L<=(256<<10)-1024)text.append(line);else omitted++;
                 }
             }
             if(omitted>0)text.append("\n").append(omitted).append(" additional exact picture placements are not included in this bounded text projection.\n");
@@ -59,10 +60,10 @@ final class ControlOfficeVisualSourceEvidence {
             // A requested slide can take priority through explicit page
             // ordinals; all remaining selected media stay eligible under
             // the actual aggregate source evidence/working-memory budget.
-            java.util.Set<Integer> requested=ControlPdfPageSelection.explicit(objective.replaceAll("(?i)\\bslides?\\b","page").replaceAll("(?i)\\bdiapositives?\\b","page"),slides.length());
-            ControlOfficeCompositionEvidence.Result composition=ControlOfficeCompositionEvidence.reviewed(projection.model(),original,documentRoot,requested,Math.max(0,Math.min((12L<<20)/3,ProjectSourceText.availableHeap()/16)));
+            java.util.Set<Integer> requested=docx?(paragraphs>0?ControlPdfPageSelection.explicit(objective.replaceAll("(?i)\\bparagraphs?\\b","page").replaceAll("(?i)\\bparagraphes?\\b","page"),paragraphs):java.util.Set.of()):ControlPdfPageSelection.explicit(objective.replaceAll("(?i)\\bslides?\\b","page").replaceAll("(?i)\\bdiapositives?\\b","page"),slides.length());
+            ControlOfficeCompositionEvidence.Result composition=docx?new ControlOfficeCompositionEvidence.Result(List.of(),0,0,0,0):ControlOfficeCompositionEvidence.reviewed(projection.model(),original,documentRoot,requested,Math.max(0,Math.min((12L<<20)/3,ProjectSourceText.availableHeap()/16)));
             for(JSONObject source:composition.sources()){roots.add(source.getString("sourceRoot"));output.add(source);}retained+=composition.retainedBytes();
-            ArrayList<JSONObject> ordered=new ArrayList<>();for(int i=0;i<rows.length();i++)ordered.add(rows.getJSONObject(i));ordered.sort(java.util.Comparator.comparingInt(r->priority(r,requested)));
+            ArrayList<JSONObject> ordered=new ArrayList<>();for(int i=0;i<rows.length();i++)ordered.add(rows.getJSONObject(i));ordered.sort(java.util.Comparator.comparingInt(r->priority(r,requested,docx)));
             for(JSONObject row:ordered){permit(app,uri,stop);String part=row.getString("part"),pin=row.getString("originalMediaSha256");JSONArray placements=verifiedPlacements.get(part);JSONArray octets=row.optJSONArray("bytes");
                 if(!Boolean.TRUE.equals(row.opt("actualOriginalMediaBytesAdmitted"))||octets==null||octets.length()!=row.getLong("byteLength")||retained>=12L<<20){unresolved+=placements.length();continue;}
                 byte[] encoded=new byte[octets.length()];try{
@@ -75,9 +76,9 @@ final class ControlOfficeVisualSourceEvidence {
                             ControlVisualTextLines.Result recognition=null;try{recognition=ControlImageTextRecognition.inspect(frame.width,frame.height,frame.rgb,current);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* actual raster measurements remain */}
                             image=ControlImageEvidence.source(frame.sha256,frame.originalWidth,frame.originalHeight,frame.width,frame.height,measurements,recognition,null,null);
                         }
-                        JSONObject receipt=new JSONObject().put("schema","asterion.control.actual-presentation-embedded-image-reference/1").put("actualOriginalPresentationSha256",original).put("actualOriginalDocumentSourceRoot",documentRoot).put("actualOriginalMediaPart",part).put("actualOriginalEncodedMediaSha256",pin)
-                            .put("actualOriginalDecodedRasterRoot",root).put("actualSourcePicturePlacements",placements).put("actualSampledWidth",frame.width).put("actualSampledHeight",frame.height).put("fullSlideRendered",false).put("externalEffectsAuthorized",false);
-                        JSONObject fact=new JSONObject().put("id",root+":original-presentation-media:"+hash(part)).put("atom",new JSONObject().put("predicate","image_original_office_embedded_picture_reference").put("arguments",new JSONArray().put(root).put(receipt)).put("negative",false)).put("epistemic","observed").put("sources",new JSONArray().put(root));
+                        JSONObject receipt=new JSONObject().put("schema",docx?"asterion.control.actual-docx-embedded-image-reference/1":"asterion.control.actual-presentation-embedded-image-reference/1").put(docx?"actualOriginalDocxSha256":"actualOriginalPresentationSha256",original).put("actualOriginalDocumentSourceRoot",documentRoot).put("actualOriginalMediaPart",part).put("actualOriginalEncodedMediaSha256",pin)
+                            .put("actualOriginalDecodedRasterRoot",root).put("actualSourcePicturePlacements",placements).put("actualSampledWidth",frame.width).put("actualSampledHeight",frame.height).put(docx?"fullDocumentRendered":"fullSlideRendered",false).put("externalEffectsAuthorized",false);
+                        JSONObject fact=new JSONObject().put("id",root+(docx?":original-docx-media:":":original-presentation-media:")+hash(original+"\n"+part)).put("atom",new JSONObject().put("predicate",docx?"image_original_docx_embedded_picture_reference":"image_original_office_embedded_picture_reference").put("arguments",new JSONArray().put(root).put(receipt)).put("negative",false)).put("epistemic","observed").put("sources",new JSONArray().put(root));
                         long cost=(fresh?image.toString().length()*2L:0L)+fact.toString().length()*2L;if(retained+cost>12L<<20){unresolved+=placements.length();continue;}
                         image.getJSONArray("facts").put(fact);retained+=cost;admitted++;
                         if(fresh){byRaster.put(root,image);roots.add(root);output.add(image);
@@ -91,10 +92,15 @@ final class ControlOfficeVisualSourceEvidence {
                 finally{Arrays.fill(encoded,(byte)0);}
             }
             permit(app,uri,stop);
-            return new Result(new ControlSourceVisualObjectiveEvidence.Result(List.copyOf(output),""),original,slides.length(),admitted,rows.length(),unresolved,composition.observed(),composition.partial(),composition.deferred());
+            return new Result(new ControlSourceVisualObjectiveEvidence.Result(List.copyOf(output),""),original,slides.length(),admitted,rows.length(),unresolved,composition.observed(),composition.partial(),composition.deferred(),docx,paragraphs,inventory,raw.length);
         }finally{Arrays.fill(raw,(byte)0);}
     }
-    private static int priority(JSONObject row,java.util.Set<Integer> wanted){JSONArray a=row.optJSONArray("placements");if(a!=null)for(int i=0;i<a.length();i++)if(wanted.contains(a.optJSONObject(i).optInt("slideOrdinal")))return 0;return 1;}
+    private static int priority(JSONObject row,java.util.Set<Integer> wanted,boolean docx){JSONArray a=row.optJSONArray("placements");if(a!=null)for(int i=0;i<a.length();i++)if(wanted.contains(a.optJSONObject(i).optInt(docx?"originalXmlParagraphOrdinal":"slideOrdinal")))return 0;return 1;}
+    static void verifyDocxPlacements(JSONObject media,JSONArray placements,HashSet<String> seen)throws Exception{
+        String part=media.getString("originalMainPart"),sha=media.getString("originalMainPartSha256");int paragraphs=media.getInt("originalXmlParagraphCount");if(!NexusLibraryProtocol.sha(sha)||paragraphs<1)throw new SecurityException("original docx body identity");
+        for(int i=0;i<placements.length();i++){JSONObject p=placements.getJSONObject(i);int paragraph=p.getInt("originalXmlParagraphOrdinal"),drawing=p.getInt("originalDrawingOrdinal");
+            if(!part.equals(p.opt("originalMainPart"))||!sha.equals(p.opt("originalMainPartSha256"))||paragraph<1||paragraph>paragraphs||drawing<1||!seen.add(String.valueOf(drawing))||!p.optString("drawingPropertyId").matches("[0-9]{1,10}")||p.optString("imageRelationshipId").isEmpty()||!java.util.Set.of("inline","anchor").contains(p.optString("placementKind"))||!Boolean.FALSE.equals(p.opt("originalPageOrRenderedPlacementEstablished"))||p.optJSONArray("actualContainingParagraphWordTextRuns")==null||!(p.opt("containingParagraphTextRunsComplete") instanceof Boolean))throw new SecurityException("original docx picture placement changed");JSONArray runs=p.getJSONArray("actualContainingParagraphWordTextRuns");for(int r=0;r<runs.length();r++)if(!(runs.opt(r) instanceof String))throw new SecurityException("original docx paragraph run changed");}
+    }
     static void verifyPlacements(JSONArray slides,JSONArray placements)throws Exception{
         HashSet<String> seen=new HashSet<>();for(int i=0;i<placements.length();i++){
             JSONObject row=placements.getJSONObject(i);int n=row.getInt("slideOrdinal");if(n<1||n>slides.length()||!Boolean.FALSE.equals(row.opt("renderedSlidePlacementEstablished")))throw new SecurityException("picture original slide identity");JSONObject slide=slides.getJSONObject(n-1);

@@ -58,7 +58,7 @@ class VisibleNativeChoices(unittest.TestCase):
         self.assertIn("ControlPermissionMatrix.status(this)",self.permissions)
         self.assertIn('page.topAction("Refresh",()->{page.dialog.dismiss();showPermissionsHub();})',self.permissions)
         source=JAVA.read_text("utf8")
-        support=source.split("private void showSupportWorkspace(){",1)[1].split("private void showPhoneAiPreferences()",1)[0]
+        support=source.split("private void showSupportWorkspace(){",1)[1].split("private void showPhoneAiStatus()",1)[0]
         self.assertIn('"Android developer options"',support)
         self.assertIn("openPermissionStep(9)",support)
         self.assertIn("advanced.setVisibility(View.GONE)",support)

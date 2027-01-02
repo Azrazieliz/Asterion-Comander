@@ -51,6 +51,21 @@ final class ControlReviewedEvidence {
     /** Only source identities survive a delivered turn. No original text or
      * pixels are held by this lease. The specialist project store revalidates
      * each exact source before the shared context may be reused. */
+    /** Volatile selected-source lease. For documents the pin is the exact
+     * encoded original observed by the renderer/codec, never a provider
+     * display name, mutable URI metadata or a generated visual projection. */
+    private record VisualGrant(android.net.Uri uri,String originalSha256,long originalBytes){
+        boolean granted(Context app){return app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED;}
+        void verifyOriginal(Context app,java.util.function.BooleanSupplier stopped)throws Exception{
+            if(stopped.getAsBoolean())throw new InterruptedException("selected_visual_source_cancelled");
+            if(!granted(app))throw new SecurityException("selected_visual_source_grant_revoked");
+            if(originalSha256.isEmpty())return;
+            if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())throw new IllegalStateException("selected_document_original_worker_required");
+            try(java.io.InputStream in=app.getContentResolver().openInputStream(uri)){
+                ControlSelectedDocumentFingerprint.verify(in,originalSha256,originalBytes,()->granted(app),stopped);
+            }catch(java.io.IOException unavailable){throw new SecurityException("selected_document_original_unavailable",unavailable);}
+        }
+    }
     static final class Validation{
         private final Context app;private final java.util.List<Pin> pins;
         private final java.util.List<ControlRepositoryEvidence.Lease> repositories;
@@ -59,16 +74,17 @@ final class ControlReviewedEvidence {
         private final java.util.List<ControlWorkEvidence.StatusLease> statuses;
         private final java.util.List<ControlConnectionEvidence.Lease> connections;
         private final java.util.List<RepresentationLease> representationLeases;private final boolean representationHistory;
+        private final java.util.List<VisualGrant> visualGrants;
         Validation(Context app,java.util.List<Pin> pins,java.util.List<ControlRepositoryEvidence.Lease> repositories,
                    java.util.List<ControlWorkEvidence.Lease> work,java.util.Set<String> automaticWork,
-                   java.util.List<ControlWorkEvidence.StatusLease> statuses,java.util.List<ControlConnectionEvidence.Lease> connections,java.util.Map<String,JSONArray> retainedExperiences,java.util.List<RepresentationLease> representationLeases,boolean representationHistory){
+                   java.util.List<ControlWorkEvidence.StatusLease> statuses,java.util.List<ControlConnectionEvidence.Lease> connections,java.util.Map<String,JSONArray> retainedExperiences,java.util.List<RepresentationLease> representationLeases,boolean representationHistory,java.util.List<VisualGrant> visualGrants){
             this.app=app;this.pins=java.util.List.copyOf(pins);this.repositories=java.util.List.copyOf(repositories);
-            this.work=java.util.List.copyOf(work);this.automaticWork=java.util.Set.copyOf(automaticWork);this.retainedExperiences=java.util.Map.copyOf(retainedExperiences);this.statuses=java.util.List.copyOf(statuses);this.connections=java.util.List.copyOf(connections);this.representationLeases=java.util.List.copyOf(representationLeases);this.representationHistory=representationHistory;
+            this.work=java.util.List.copyOf(work);this.automaticWork=java.util.Set.copyOf(automaticWork);this.retainedExperiences=java.util.Map.copyOf(retainedExperiences);this.statuses=java.util.List.copyOf(statuses);this.connections=java.util.List.copyOf(connections);this.representationLeases=java.util.List.copyOf(representationLeases);this.representationHistory=representationHistory;this.visualGrants=java.util.List.copyOf(visualGrants);
         }
         /** Retained answers depend on their exact original source leases,
          * not on the archive's future active-slot decision. Live execution
          * still checks the exact archive before delivery. */
-        Validation historicalView(){return new Validation(app,pins,repositories,work,automaticWork,statuses,connections,retainedExperiences,java.util.List.of(),representationHistory);}
+        Validation historicalView(){return new Validation(app,pins,repositories,work,automaticWork,statuses,connections,retainedExperiences,java.util.List.of(),representationHistory,visualGrants);}
         JSONArray durableProjectPins()throws Exception{
             JSONArray out=new JSONArray();
             for(Pin pin:pins)out.put(pin.receipt());
@@ -98,7 +114,7 @@ final class ControlReviewedEvidence {
             // A live dynamic task-state observation is not an immutable
             // completed Work receipt. It cannot be restored as current
             // state from encrypted history after the conversation closes.
-            if(statusObservation())throw new SecurityException("live_status_not_durable");
+            if(statusObservation()||!visualGrants.isEmpty())throw new SecurityException("live_source_not_durable");
             JSONArray repo=new JSONArray();java.util.TreeSet<String> backing=new java.util.TreeSet<>();if(representationHistory)backing.add(REPRESENTATION_HISTORY);
             for(ControlRepositoryEvidence.Lease lease:repositories){
                 repo.put(repositoryPin(lease));
@@ -127,8 +143,9 @@ final class ControlReviewedEvidence {
         boolean statusObservation(){return !statuses.isEmpty()||connectionObservation();}
         boolean statusStillCurrent(){for(ControlWorkEvidence.StatusLease state:statuses)if(!state.stateCurrent())return false;for(ControlConnectionEvidence.Lease state:connections)if(!state.stateCurrent())return false;return true;}
         boolean automatic(){return representationHistory||statusObservation()||!automaticWork.isEmpty()||pins.stream().anyMatch(Pin::automatic);}
+        void verifyOriginalDocuments(java.util.function.BooleanSupplier stopped)throws Exception{for(VisualGrant pin:visualGrants)pin.verifyOriginal(app,stopped);}
         boolean current(){
-            try{java.util.ArrayList<ControlAssistantMemory.ElysiumHandoffPin> retained=new java.util.ArrayList<>();
+            try{for(VisualGrant pin:visualGrants)if(!pin.granted(app))return false;java.util.ArrayList<ControlAssistantMemory.ElysiumHandoffPin> retained=new java.util.ArrayList<>();
                 for(Pin pin:pins)if(pin.elysiumHandoff())retained.add(new ControlAssistantMemory.ElysiumHandoffPin(pin.project(),pin.id(),pin.sha256(),pin.ordinal()==-4,pin.start(),pin.end(),pin.passageDigest()));else if(!pin.current(app))return false;
                 if(!ControlAssistantMemory.retainedElysiumPinsCurrent(app,retained))return false;
                 for(ControlRepositoryEvidence.Lease repository:repositories)if(!repository.current())return false;
@@ -206,7 +223,7 @@ final class ControlReviewedEvidence {
             work.add(admission.lease());if(automatic)automaticWork.add(admission.lease().id());
         }
         boolean representationHistory=false;JSONArray backing=receipt.getJSONArray("backing");for(int i=0;i<backing.length();i++)if(REPRESENTATION_HISTORY.equals(backing.getString(i)))representationHistory=true;
-        Validation validation=new Validation(app,pins,repositories,work,automaticWork,java.util.List.of(),java.util.List.of(),retainedExperiences,java.util.List.of(),representationHistory);
+        Validation validation=new Validation(app,pins,repositories,work,automaticWork,java.util.List.of(),java.util.List.of(),retainedExperiences,java.util.List.of(),representationHistory,java.util.List.of());
         String exact=ControlCognitiveTasks.requestSha256(receipt);
         if(!validation.current()||(!exact.equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins()))&&
             !exact.equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins(false)))))
@@ -223,7 +240,7 @@ final class ControlReviewedEvidence {
     private final ArrayList<RepresentationLease> representationLeases=new ArrayList<>();private boolean representationHistory;
     private final HashSet<String> roots=new HashSet<>();
     private final HashSet<String> independentVisualAttachmentIdentities=new HashSet<>();
-    private final ArrayList<android.net.Uri> transientVisualSourceGrants=new ArrayList<>();
+    private final ArrayList<VisualGrant> transientVisualSourceGrants=new ArrayList<>();
     private final JSONArray sources=new JSONArray();
     private String imageSummary="",imageEvidence="";
     private ControlLanguageTrial.ReviewedModel model;
@@ -656,19 +673,39 @@ final class ControlReviewedEvidence {
         if(attachment==null||attachment.sources.length()==0||identity==null||uri==null||independentVisualAttachmentIdentities.contains(kind+":"+identity))return false;
         if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)throw new SecurityException("selected_visual_source_grant_revoked");
         if(!attachment.pins.isEmpty()||!attachment.repositories.isEmpty()||!attachment.work.isEmpty()||!attachment.statuses.isEmpty()||!attachment.connections.isEmpty())throw new SecurityException("selected_visual_attachment_unexpected_external_scope");
-        String first=attachment.sources.getJSONObject(0).getString("sourceRoot");if("image".equals(kind)){if(!first.startsWith("reviewed-image:")||!first.equals(identity)||roots.contains(first))return false;}else if("recording".equals(kind)){if(!identity.matches("[a-f0-9]{64}")||!first.equals("reviewed-recording:"+identity)||roots.contains(first))return false;}else if(!"pdf".equals(kind)||!identity.matches("[a-f0-9]{64}"))return false;
-        long addedBytes=0;boolean fresh=false;for(int i=0;i<attachment.sources.length();i++){JSONObject source=attachment.sources.getJSONObject(i);String root=source.getString("sourceRoot"),k=source.getString("kind");if(!ControlSourceVisualObjectiveEvidence.transientSourceRoot(root))throw new SecurityException("selected_visual_comparison_source_scope");
-            boolean allowed="image".equals(kind)?"local-image-measurement".equals(k):"recording".equals(kind)?("local-image-measurement".equals(k)||"local-video-measurement".equals(k)):("local-image-measurement".equals(k)||"document".equals(k)&&root.startsWith("reviewed-selected-pdf-text:")&&identity.equals(source.optString("sourceRevision")));
-            if(!allowed)throw new SecurityException("selected_visual_comparison_source_kind");if(!roots.contains(root)){fresh=true;addedBytes+=source.toString().length()*2L;}}
+        boolean office="pptx".equals(kind)||"docx".equals(kind);JSONObject firstSource=attachment.sources.getJSONObject(0);String first=firstSource.getString("sourceRoot");
+        if("image".equals(kind)){if(!first.startsWith("reviewed-image:")||!first.equals(identity)||roots.contains(first))return false;}else if("recording".equals(kind)){if(!identity.matches("[a-f0-9]{64}")||!first.equals("reviewed-recording:"+identity)||roots.contains(first))return false;}
+        else if(office){if(!NexusLibraryProtocol.sha(identity)||!"document".equals(firstSource.opt("kind"))||!first.startsWith(ControlOfficeVisualSourceEvidence.DOCUMENT_PREFIX)||!identity.equals(firstSource.opt("sourceRevision"))||!firstSource.getString("text").startsWith("Original selected "+kind.toUpperCase(java.util.Locale.ROOT)+" SHA-256: "+identity+"\n"))return false;}
+        else if(!"pdf".equals(kind)||!identity.matches("[a-f0-9]{64}"))return false;
+        long addedBytes=0;boolean fresh=false;java.util.Map<Integer,JSONObject> mergedRasters=new java.util.LinkedHashMap<>();
+        for(int i=0;i<attachment.sources.length();i++){JSONObject source=attachment.sources.getJSONObject(i);String root=source.getString("sourceRoot"),k=source.getString("kind");if(!ControlSourceVisualObjectiveEvidence.transientSourceRoot(root))throw new SecurityException("selected_visual_comparison_source_scope");
+            boolean allowed="image".equals(kind)?"local-image-measurement".equals(k):"recording".equals(kind)?("local-image-measurement".equals(k)||"local-video-measurement".equals(k)):office?("local-image-measurement".equals(k)||"document".equals(k)&&root.equals(first)&&identity.equals(source.optString("sourceRevision"))||"pptx".equals(kind)&&"typed-observation".equals(k)&&root.startsWith("reviewed-selected-office-composition:")&&identity.equals(new JSONObject(source.getString("text")).opt("actualOriginalPresentationSha256"))):("local-image-measurement".equals(k)||"document".equals(k)&&root.startsWith("reviewed-selected-pdf-text:")&&identity.equals(source.optString("sourceRevision")));
+            if(!allowed)throw new SecurityException("selected_visual_comparison_source_kind");if(!roots.contains(root)){fresh=true;addedBytes+=source.toString().length()*2L;continue;}
+            // Same sampled raster is not the same document placement. Preserve
+            // each actual package-picture relation, not duplicate geometry or
+            // invented render identity. Merge exact peer links only for the
+            // already verified matching raster root and revision.
+            if(office&&root.startsWith("reviewed-image:")&&"local-image-measurement".equals(k))for(int n=0;n<sources.length();n++){JSONObject prior=sources.getJSONObject(n);if(!root.equals(prior.opt("sourceRoot")))continue;
+                if(!k.equals(prior.opt("kind"))||!source.getString("sourceRevision").equals(prior.opt("sourceRevision")))throw new SecurityException("selected_office_raster_identity_changed");
+                JSONObject merged=mergedRasters.containsKey(n)?mergedRasters.get(n):new JSONObject(prior.toString());JSONArray facts=merged.getJSONArray("facts"),incoming=source.getJSONArray("facts");
+                for(int f=0;f<incoming.length();f++){JSONObject fact=incoming.getJSONObject(f),atom=fact.getJSONObject("atom");String predicate=atom.optString("predicate");if(!java.util.Set.of("image_original_office_embedded_picture_reference","image_original_docx_embedded_picture_reference","image_original_source_same_decoded_raster_projection_receipt").contains(predicate))continue;
+                    String id=fact.getString("id");boolean found=false;for(int z=0;z<facts.length();z++){JSONObject priorFact=facts.getJSONObject(z);if(id.equals(priorFact.opt("id"))){if(!ControlCognitiveTasks.requestSha256(priorFact).equals(ControlCognitiveTasks.requestSha256(fact)))throw new SecurityException("selected_office_context_fact_identity_changed");found=true;break;}}
+                    if(!found){facts.put(fact);addedBytes+=fact.toString().length()*2L;fresh=true;mergedRasters.put(n,merged);}
+                }break;
+            }
+        }
         if(!fresh||sources.toString().length()*2L+addedBytes>16L<<20)return false;
+        for(var entry:mergedRasters.entrySet())sources.put(entry.getKey(),entry.getValue());
         for(int i=0;i<attachment.sources.length();i++){JSONObject source=attachment.sources.getJSONObject(i);if(roots.add(source.getString("sourceRoot")))sources.put(source);}
-        independentVisualAttachmentIdentities.add(kind+":"+identity);transientVisualSourceGrants.add(uri);return true;
+        independentVisualAttachmentIdentities.add(kind+":"+identity);
+        for(VisualGrant pin:attachment.transientVisualSourceGrants)addVisualGrant(pin);
+        if(attachment.transientVisualSourceGrants.isEmpty())retainVisualGrant(uri);return true;
     }
     void selectedImageComparisonSummary(int selected,java.util.List<String> summaries,java.util.List<String> sourceEvidence,java.util.List<String> unresolved){
         StringBuilder text=new StringBuilder("Selected original multimodal visual comparison: ").append(summaries.size()).append(" distinct source(s) out of ").append(selected).append(" selected.");
         for(String summary:summaries)text.append("\n\n").append(summary.length()>3600?summary.substring(0,3600):summary);
         if(!unresolved.isEmpty())text.append("\n\nUnresolved, duplicate or unadmitted selected sources: ").append(String.join("; ",unresolved));
-        imageSummary=text.toString();imageEvidence=String.join("\n",sourceEvidence)+"\nIndependent original images, videos and PDFs remain separate source scopes. Matching visual or textual labels alone do not establish physical identity or the same event.";
+        imageSummary=text.toString();imageEvidence=String.join("\n",sourceEvidence)+"\nIndependent original images, videos, PDFs, Word documents and presentations remain separate source scopes. Matching visual or textual labels alone do not establish physical identity or the same event.";
     }
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured)throws Exception{image(frame,measured,null);}
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition)throws Exception{image(frame,measured,recognition,null);}
@@ -720,17 +757,19 @@ final class ControlReviewedEvidence {
         if(!("reviewed-image:"+frame.sha256).equals(reviewed.opt("sourceRoot")))throw new SecurityException("visual_interface_requires_exact_reviewed_image");
         ControlVisualInterfaceEvidence.append(reviewed,frame.width,frame.height,frame.rgb,measurements,cancelled);
     }
-    void visualDocument(ControlPdfVisualSourceEvidence.Result result)throws Exception{
+    void visualDocument(ControlPdfVisualSourceEvidence.Result result,android.net.Uri uri)throws Exception{
         if(result==null)throw new IllegalStateException("pdf_visual_native_source_missing");
         imageSummary="Original selected PDF: "+result.renderedPages()+" actual locally rendered relevant page(s) out of "+result.totalPages()+". Original PDF text layer "+(result.originalTextLayerAvailable()?"available where provided":"not available on this platform")+". Uninspected pages and unrecognized source content remain unresolved.";
         imageEvidence="Original PDF SHA-256 "+result.originalDocumentSha256()+". Actual selected original rendered page count "+result.renderedPages()+"; not document-wide visual completeness.";if(result.retainedOriginalDocumentTextPages()>0)imageSummary+=" Exact original embedded PDF text observations from "+result.retainedOriginalDocumentTextPages()+" selected pages are separately available to the native document language path.";if(result.originalRenderedPagePixelOcrCandidates()>0)imageSummary+=" Separate local source-pixel OCR candidates from "+result.originalRenderedPagePixelOcrCandidates()+" actual rendered page(s) are available; they are not original embedded PDF text.";
-        if(!visualSourceObjective(result.evidence()))throw new IllegalStateException("pdf_visual_native_source_missing");
+        if(!visualSourceObjective(result.evidence()))throw new IllegalStateException("pdf_visual_native_source_missing");retainDocumentGrant(uri,result.originalDocumentSha256(),result.originalEncodedBytes());
     }
     void visualOfficeDocument(ControlOfficeVisualSourceEvidence.Result result,android.net.Uri uri)throws Exception{
         if(result==null||uri==null||app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)throw new SecurityException("original_office_visual_source_grant_revoked");
-        imageSummary="Original selected PPTX: native slide text and structure for "+result.slides()+" slides. Exact original composition inventories: "+result.sourceCompositions()+" complete, "+result.partialCompositions()+" partial, "+result.deferredCompositions()+" deferred. Observed shape structure and declared geometry, not rendered pixels. Actual local decoded embedded image parts: "+result.admittedImages()+" of "+result.totalImages()+". Unresolved picture placements or references: "+result.unresolvedPictures()+". This is not a full-slide render or verified semantic interpretation.";
-        imageEvidence="Original PPTX SHA-256 "+result.originalSha256()+"; exact original slide, media and sampled raster evidence independently anchored. No original archive bytes retained or new access authorized.";
-        if(!visualSourceObjective(result.evidence()))throw new IllegalStateException("office_visual_native_source_missing");transientVisualSourceGrants.add(uri);
+        if(result.docx()){imageSummary="Original selected DOCX: native main-body text and structure"+(result.mediaInventoryEstablished()?"; "+result.originalXmlParagraphs()+" original XML paragraphs, actual decoded internal raster parts "+result.admittedImages()+" of "+result.totalImages()+", unresolved drawing references/placements "+result.unresolvedPictures():"; the original internal picture inventory is unavailable")+". XML paragraphs and drawings are not rendered page positions. No full-document layout or visual interpretation established.";
+            imageEvidence="Original DOCX SHA-256 "+result.originalSha256()+(result.mediaInventoryEstablished()?"; exact original text, internal relationships and any admitted decoded raster sources independently anchored.":"; exact original main-body text independently anchored; internal media inventory not established.")+" No archive bytes retained or new access authorized.";
+        }else{imageSummary="Original selected PPTX: native slide text and structure for "+result.slides()+" slides. Exact original composition inventories: "+result.sourceCompositions()+" complete, "+result.partialCompositions()+" partial, "+result.deferredCompositions()+" deferred. Observed shape structure and declared geometry, not rendered pixels. Actual local decoded embedded image parts: "+result.admittedImages()+" of "+result.totalImages()+". Unresolved picture placements or references: "+result.unresolvedPictures()+". This is not a full-slide render or verified semantic interpretation.";
+        imageEvidence="Original PPTX SHA-256 "+result.originalSha256()+"; exact original slide, media and sampled raster evidence independently anchored. No original archive bytes retained or new access authorized.";}
+        if(!visualSourceObjective(result.evidence()))throw new IllegalStateException("office_visual_native_source_missing");retainDocumentGrant(uri,result.originalSha256(),result.originalEncodedBytes());
     }
     boolean visualSourceObjective(ControlSourceVisualObjectiveEvidence.Result result)throws Exception{
         if(result==null||result.sources().isEmpty())return false;
@@ -751,7 +790,7 @@ final class ControlReviewedEvidence {
      * the original reviewed result and its exact leases intact. */
     ControlReviewedEvidence forkForReadOnlyExpansion()throws Exception{
         ControlReviewedEvidence next=new ControlReviewedEvidence(app);
-        next.inherit(validation());next.roots.addAll(roots);next.transientVisualSourceGrants.addAll(transientVisualSourceGrants);next.independentVisualAttachmentIdentities.addAll(independentVisualAttachmentIdentities);
+        next.inherit(validation());next.roots.addAll(roots);next.independentVisualAttachmentIdentities.addAll(independentVisualAttachmentIdentities);
         for(int i=0;i<sources.length();i++)next.sources.put(sources.getJSONObject(i));
         next.imageSummary=imageSummary;next.imageEvidence=imageEvidence;next.model=model;
         return next;
@@ -768,9 +807,12 @@ final class ControlReviewedEvidence {
         for(ControlWorkEvidence.Lease prior:work)if(prior.id().equals(lease.id())&&prior.digest().equals(lease.digest())&&prior.project().equals(lease.project())&&prior.conversation().equals(lease.conversation()))return;
         work.add(lease);
     }
-    void inherit(Validation prior){if(prior!=null){for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);for(ControlWorkEvidence.Lease lease:prior.work)addWorkLease(lease);automaticWork.addAll(prior.automaticWork);retainedExperiences.putAll(prior.retainedExperiences);representationHistory|=prior.representationHistory;for(ControlWorkEvidence.StatusLease state:prior.statuses)if(!statuses.contains(state))statuses.add(state);for(ControlConnectionEvidence.Lease state:prior.connections)if(!connections.contains(state))connections.add(state);}}
-    Validation validation(){return new Validation(app,pins,repositories,work,automaticWork,statuses,connections,retainedExperiences,representationLeases,representationHistory);}
-    boolean current(){try{for(android.net.Uri uri:transientVisualSourceGrants)if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;return validation().current();}catch(RuntimeException revoked){return false;}}
+    void inherit(Validation prior){if(prior!=null){for(VisualGrant pin:prior.visualGrants)addVisualGrant(pin);for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);for(ControlWorkEvidence.Lease lease:prior.work)addWorkLease(lease);automaticWork.addAll(prior.automaticWork);retainedExperiences.putAll(prior.retainedExperiences);representationHistory|=prior.representationHistory;for(ControlWorkEvidence.StatusLease state:prior.statuses)if(!statuses.contains(state))statuses.add(state);for(ControlConnectionEvidence.Lease state:prior.connections)if(!connections.contains(state))connections.add(state);}}
+    Validation validation(){return new Validation(app,pins,repositories,work,automaticWork,statuses,connections,retainedExperiences,representationLeases,representationHistory,transientVisualSourceGrants);}
+    private void addVisualGrant(VisualGrant pin){if(!transientVisualSourceGrants.contains(pin))transientVisualSourceGrants.add(pin);}
+    void retainVisualGrant(android.net.Uri uri){VisualGrant pin=new VisualGrant(uri,"",0);if(uri==null||!pin.granted(app))throw new SecurityException("selected_visual_source_grant_revoked");addVisualGrant(pin);}
+    private void retainDocumentGrant(android.net.Uri uri,String original,long size){VisualGrant pin=new VisualGrant(uri,original,size);if(uri==null||!NexusLibraryProtocol.sha(original)||size<1||!pin.granted(app))throw new SecurityException("selected_document_original_grant");addVisualGrant(pin);}
+    boolean current(){return validation().current();}
     void requireCurrent(){if(!current())throw new SecurityException("reviewed_source_revision_revoked");}
     static String summary(JSONObject response,int limit){
         JSONObject evidence=response.optJSONObject("reviewedEvidence");

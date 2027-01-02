@@ -165,6 +165,17 @@ final class ControlWorkEvidence {
         for(String flag:new String[]{"meaningfulAnswerDelivered","verifiedExternalEffect","independentlyDemonstratedCompetence","successfulTransferEstablished"})
             if(snapshot.opt(flag) instanceof Boolean observedValue)observed(facts,root,"work_status_"+flag,observedValue);
         observed(facts,root,"work_status_observed_at_ms",snapshot.getLong("observedAt"));
+        JSONObject invocation=snapshot.optJSONObject("actualWorkerInvocationReceipt");
+        if(invocation!=null){
+            observed(facts,root,"work_status_worker_attempt",invocation.getLong("attempt"));
+            observed(facts,root,"work_status_worker_request_digest",invocation.getString("requestDigest"));
+            observed(facts,root,"work_status_worker_lane",invocation.getString("laneId"));
+            observed(facts,root,"work_status_worker_source_snapshot",invocation.getString("sourceSnapshotDigest"));
+            observed(facts,root,"work_status_retained_result_present",invocation.getBoolean("actualRetainedResultPresent"));
+            observed(facts,root,"work_status_retained_result_attributed_to_current_attempt",false);
+            if(invocation.getBoolean("actualRetainedResultPresent"))observed(facts,root,"work_status_retained_result_digest",invocation.getString("actualRetainedResultDigest"));
+        }
+
         if(!snapshot.optString("blockKind").isBlank())observed(facts,root,"work_status_block_kind",snapshot.getString("blockKind"));
         observedArguments(facts,root,"alias_of",new JSONArray().put("status-"+revision.substring(0,12)).put(root));
         String descriptor=snapshot.toString();StringBuilder digest=new StringBuilder(64);

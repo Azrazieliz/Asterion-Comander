@@ -398,6 +398,14 @@ fn build_facts<'a>(rows:impl IntoIterator<Item=(&'a str,&'a [Fact])>,time:Option
        }}
      }
    }
+   if p=="image_original_docx_embedded_picture_reference"&&f.epistemic==Epistemic::Observed&&args.len()==2&&args[0]==root{let receipt=&args[1];if let Some(doc)=receipt["actualOriginalDocumentSourceRoot"].as_str(){
+      g.source_roots.insert(doc.into());g.node(doc,doc,&f.id);g.label(doc,"Original selected DOCX main-body document",&f.id,"observed-original-document-source");
+      for placement in receipt["actualSourcePicturePlacements"].as_array().into_iter().flatten(){let(Some(n),Some(drawing))=(placement["originalXmlParagraphOrdinal"].as_u64(),placement["originalDrawingOrdinal"].as_u64())else{continue;};let id=format!("{doc}:xml-paragraph:{n}:drawing:{drawing}");g.node(doc,&id,&f.id);
+       g.label(&id,&format!("Original DOCX XML paragraph {n}, embedded drawing {drawing}"),&f.id,"observed-original-docx-picture-reference-not-page-layout");if let Some(name)=placement["pictureName"].as_str(){g.label(&id,name,&f.id,"exact-original-picture-shape-name");}if let Some(description)=placement["pictureDescription"].as_str(){g.label(&id,description,&f.id,"exact-original-picture-description-not-visual-truth");}
+       g.link(doc,&id,"original_docx_contains_picture_reference",vec![f.id.clone()],"observed-original-package-relationship");g.link(&id,root,"original_picture_embeds_exact_inspected_raster",vec![f.id.clone()],"observed-original-package-relationship-not-rendered-page");
+       if let Some(node)=g.nodes.get_mut(&id){node.measurements.push(json!({"kind":"actual-original-docx-embedded-picture-placement","actualOriginalDocxPicturePlacement":placement,"actualOriginalDocxSha256":receipt["actualOriginalDocxSha256"],"actualOriginalMediaPart":receipt["actualOriginalMediaPart"],"actualOriginalEncodedMediaSha256":receipt["actualOriginalEncodedMediaSha256"],"actualOriginalDecodedRasterRoot":root,"sourceWitnessFactId":f.id,"fullDocumentRendered":false,"physicalObjectIdentityEstablished":false}));}
+      }
+   }}
    if p=="image_original_office_embedded_picture_reference"&&f.epistemic==Epistemic::Observed&&args.len()==2&&args[0]==root{let receipt=&args[1];if let Some(doc)=receipt["actualOriginalDocumentSourceRoot"].as_str(){
       g.source_roots.insert(doc.into());g.node(doc,doc,&f.id);g.label(doc,"Original selected presentation structural document",&f.id,"observed-original-document-source");
       for placement in receipt["actualSourcePicturePlacements"].as_array().into_iter().flatten(){let(Some(n),Some(shape))=(placement["slideOrdinal"].as_u64(),placement["pictureShapeId"].as_str())else{continue;};let id=format!("{doc}:slide:{n}:picture:{shape}");g.node(doc,&id,&f.id);

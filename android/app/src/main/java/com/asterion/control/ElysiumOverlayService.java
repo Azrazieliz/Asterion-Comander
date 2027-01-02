@@ -90,6 +90,101 @@ public final class ElysiumOverlayService extends Service {
     private Context overlayContext;
     private static java.lang.ref.WeakReference<ElysiumOverlayService> current=new java.lang.ref.WeakReference<>(null);
     private ElysiumFloatingCharacter floating;
+    private WorkerPresence workerPresence;
+    private static boolean workerEligible(ElysiumOverlayService service){
+        return canReceiveCharacter()&&service!=null&&!service.passive&&!service.settings.getBoolean("quiet",false);
+    }
+    static boolean moveWorkerCharacter(ElysiumCharacterPicker picker,ElysiumCharacter.Selected selected,ElysiumWorkerManifestation.Pin pin){
+        ElysiumOverlayService service=current.get();if(!workerEligible(service)||pin==null)return false;
+        ElysiumCharacterPicker.FloatingFrame frame=picker.moveToFloating(selected);if(frame==null)return false;
+        service.retireWorkerPresence();WorkerPresence worker=service.new WorkerPresence(pin);
+        service.workerPresence=worker;
+        if(!worker.open(frame)){service.retireWorkerPresence();return false;}
+        return true;
+    }
+    static void dismissWorkerCharacter(){ElysiumOverlayService service=current.get();if(service!=null&&Looper.myLooper()==Looper.getMainLooper())service.retireWorkerPresence();}
+    static boolean hasWorkerCharacter(){ElysiumOverlayService service=current.get();return service!=null&&service.workerPresence!=null;}
+    /** A second actual reviewed Work manifestation, using its own selected
+     * signed Character read lease. It neither owns nor impersonates execution. */
+    private final class WorkerPresence {
+        final ElysiumWorkerManifestation.Pin pin;
+        final android.widget.LinearLayout view;
+        final android.widget.ImageView picture;
+        final android.widget.TextView caption;
+        final ElysiumFloatingCharacter character;
+        final WindowManager.LayoutParams params;
+        long checked;boolean attached,retired;String handoff;ElysiumCharacterPicker.FloatingFrame pendingFrame;
+        final Runnable poll=()->{if(this==workerPresence&&!retired){
+            if(!workerEligible(ElysiumOverlayService.this)||!scopeCurrent()||android.os.SystemClock.elapsedRealtime()-checked>5000){retireWorkerPresence();return;}
+            refresh();schedule();
+        }};
+        WorkerPresence(ElysiumWorkerManifestation.Pin pin){
+            this.pin=pin;checked=android.os.SystemClock.elapsedRealtime();
+            view=new android.widget.LinearLayout(overlayContext);view.setOrientation(android.widget.LinearLayout.VERTICAL);
+            view.setBackground(DesignSystem.shape(overlayContext,0xED20243B,0xFF91C4DC,12));
+            picture=new android.widget.ImageView(overlayContext);picture.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);picture.setSaveEnabled(false);
+            view.addView(picture,new android.widget.LinearLayout.LayoutParams(-1,0,1));
+            caption=new android.widget.TextView(overlayContext);caption.setText("Active Work");caption.setTextColor(0xFFF2F4FE);caption.setGravity(Gravity.CENTER);caption.setTextSize(11);
+            view.addView(caption,new android.widget.LinearLayout.LayoutParams(-1,-2));view.setContentDescription("Review the selected active Control Work lane");
+            view.setOnClickListener(v->review());view.setOnLongClickListener(v->{retireWorkerPresence();return true;});
+            view.setVisibility(View.GONE);
+            params=new WindowManager.LayoutParams(DesignSystem.dp(overlayContext,88),DesignSystem.dp(overlayContext,120),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
+            params.gravity=Gravity.TOP|Gravity.LEFT;params.alpha=ElysiumOverlayInput.ACTIVE_ALPHA;params.setTitle("Elysium — reviewed Work manifestation");
+            character=new ElysiumFloatingCharacter(ui,reads,()->this==workerPresence&&!retired&&workerEligible(ElysiumOverlayService.this)&&scopeCurrent()&&android.os.SystemClock.elapsedRealtime()-checked<=5000,(pixels,label)->{
+                if(retired)return;
+                if(pixels==null){view.setVisibility(View.GONE);picture.setImageDrawable(null);if("Unavailable".equals(label))retireWorkerPresence();return;}
+                if(!scopeCurrent()||this!=workerPresence){retireWorkerPresence();return;}
+                picture.setImageBitmap(pixels);view.setVisibility(View.VISIBLE);
+            });
+        }
+        boolean scopeCurrent(){AssistantConversation owner=AssistantSession.INSTANCE.conversation;return owner!=null&&pin.project().equals(owner.project)&&(pin.conversation().isEmpty()||pin.conversation().equals(owner.id));}
+        boolean open(ElysiumCharacterPicker.FloatingFrame frame){
+            pendingFrame=frame;if(!scopeCurrent()||!position())return false;
+            try{windows.addView(view,params);attached=true;}catch(RuntimeException denied){return false;}
+            // Do not display until the shared scheduler has confirmed this
+            // exact worker from a fresh read and the signed source verifies.
+            try{reads.execute(()->{
+                boolean active=false;try{active=pin.index(runtime.snapshot(),true)>=0;}catch(Exception unavailable){}
+                boolean exact=active;ui.post(()->{if(this!=workerPresence||retired)return;
+                    if(!exact||!workerEligible(ElysiumOverlayService.this)||!scopeCurrent()){retireWorkerPresence();return;}
+                    checked=android.os.SystemClock.elapsedRealtime();pendingFrame=null;try{character.show(frame);schedule();}catch(RuntimeException unavailable){frame.authority().close();retireWorkerPresence();}
+                });
+            });}catch(RuntimeException stopped){return false;}
+            schedule();return true;
+        }
+        void schedule(){ui.removeCallbacks(poll);ui.postDelayed(poll,1000);}
+        boolean position(){
+            if(layout==null||usable.width()<params.width||usable.height()<params.height)return false;
+            Rect primary=new Rect(layout.x,layout.y,layout.x+layout.width,layout.y+layout.height);
+            int[][] corners={{usable.right-params.width,usable.bottom-params.height},{usable.left,usable.bottom-params.height},{usable.right-params.width,usable.top},{usable.left,usable.top}};
+            for(int[] corner:corners){Rect candidate=new Rect(corner[0],corner[1],corner[0]+params.width,corner[1]+params.height);
+                if(Rect.intersects(primary,candidate))continue;
+                int x=params.x,y=params.y;params.x=corner[0];params.y=corner[1];
+                if(attached&&(x!=params.x||y!=params.y)){try{windows.updateViewLayout(view,params);}catch(RuntimeException revoked){return false;}}
+                return true;
+            }return false;
+        }
+        void review(){
+            if(retired||this!=workerPresence||!workerEligible(ElysiumOverlayService.this)||!scopeCurrent()||character.reviewPresentation()==null)return;
+            try{reads.execute(()->{
+                boolean active=false;try{active=pin.index(runtime.snapshot(),true)>=0;}catch(Exception unavailable){}
+                boolean exact=active;ui.post(()->{
+                    if(this!=workerPresence||retired||!exact||!workerEligible(ElysiumOverlayService.this)||!scopeCurrent()||character.reviewPresentation()==null)return;
+                    handoff=ElysiumWorkerManifestation.offer(pin);
+                    try{startActivity(new Intent(ElysiumOverlayService.this,ControlCognitionActivity.class).putExtra(ElysiumWorkerManifestation.EXTRA,handoff).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));}
+                    catch(RuntimeException denied){ElysiumWorkerManifestation.revoke(handoff);handoff=null;}
+                });
+            });}catch(RuntimeException unavailable){}
+        }
+        void close(){
+            if(retired)return;retired=true;ui.removeCallbacks(poll);if(handoff!=null)ElysiumWorkerManifestation.revoke(handoff);
+            if(pendingFrame!=null){pendingFrame.authority().close();pendingFrame=null;}character.clear();picture.setImageDrawable(null);view.setVisibility(View.GONE);
+            if(attached){try{windows.removeView(view);}catch(RuntimeException detached){}attached=false;}
+        }
+    }
+    private void retireWorkerPresence(){WorkerPresence old=workerPresence;workerPresence=null;if(old!=null)old.close();}
+
     static boolean isRunning(){
         ElysiumOverlayService service=current.get();
         return service!=null&&service.alive&&service.registered&&!service.retiring;
@@ -174,7 +269,7 @@ public final class ElysiumOverlayService extends Service {
             float next=placementLayout.size(prefs::getFloat);
             if(next!=(float)placement.scale){cancelGesture(false);placement=placement.resized(next);reposition();}
         }
-        if("quiet".equals(key)&&presence!=null){boolean quiet=prefs.getBoolean("quiet",false);presence.setQuiet(quiet);if(quiet&&floating!=null)floating.pauseMotion();if(quiet)clearInitiative();else refresh();}
+        if("quiet".equals(key)&&presence!=null){boolean quiet=prefs.getBoolean("quiet",false);presence.setQuiet(quiet);if(quiet&&floating!=null)floating.pauseMotion();if(quiet){clearInitiative();retireWorkerPresence();}else refresh();}
         if("initiative_reviewed".equals(key)){nextInitiativeScan=0;refresh();}
     });
     private AppOpsManager overlayOps;
@@ -207,7 +302,7 @@ public final class ElysiumOverlayService extends Service {
         boolean changed=screenOn!=allowed;
         screenOn=allowed;
         if(!allowed){
-            observation.stop();retireScreenTranslation();clearInitiative();
+            retireWorkerPresence();observation.stop();retireScreenTranslation();clearInitiative();
             if(floating!=null)floating.clear();
 
             if(changed){
@@ -477,7 +572,7 @@ public final class ElysiumOverlayService extends Service {
                 if(alpha<=0)return false; // no visible pass-through when the OS permits none
             }
         }catch(RuntimeException unavailable){return false;}
-        if(requested){retireScreenTranslation();clearInitiative();if(floating!=null)floating.disarmContext();}
+        if(requested){retireWorkerPresence();retireScreenTranslation();clearInitiative();if(floating!=null)floating.disarmContext();}
         cancelGesture(true);if(retiring)return false;
         layout.flags=requested?layout.flags|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE:
             layout.flags&~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
@@ -498,10 +593,10 @@ public final class ElysiumOverlayService extends Service {
         settings.edit().putBoolean("quiet",quiet).apply();
         if(quiet&&floating!=null)floating.pauseMotion();
         if(presence!=null)presence.setQuiet(quiet);
-        if(quiet)clearInitiative();else refresh();reportInteraction("quiet");
+        if(quiet){clearInitiative();retireWorkerPresence();}else refresh();reportInteraction("quiet");
     }
     private void hide(){
-        if(retiring)return;retiring=true;screenOn=false;
+        if(retiring)return;retiring=true;screenOn=false;retireWorkerPresence();
         if(presence!=null)presence.setVisibility(View.GONE);
         if(floating!=null)floating.clear();
         observation.stop();retireScreenTranslation();clearInitiative();frames.invalidate();cancelGesture(false);
@@ -1368,6 +1463,7 @@ public final class ElysiumOverlayService extends Service {
         applyPlacement();
         // Window updates may themselves deliver insets. Never feed an
         // unchanged frame back into WindowManager.
+        if(workerPresence!=null&&!workerPresence.position())retireWorkerPresence();
         if(layout.x==x&&layout.y==y&&layout.width==width&&layout.height==height)return;
         try{if(presence.isAttachedToWindow())windows.updateViewLayout(presence,layout);}catch(RuntimeException revoked){hide();}
     }
@@ -1381,7 +1477,7 @@ public final class ElysiumOverlayService extends Service {
         applyPlacement();
         // Keep the exact normalized anchor when clamping changed no pixels.
         if(layout.x==oldX&&layout.y==oldY){placement=previous;return false;}
-        try{windows.updateViewLayout(presence,layout);return true;}
+        try{windows.updateViewLayout(presence,layout);if(workerPresence!=null&&!workerPresence.position())retireWorkerPresence();return true;}
         catch(RuntimeException revoked){placement=previous;applyPlacement();hide();return false;}
     }
     private void remember(String gesture){
@@ -1458,8 +1554,8 @@ public final class ElysiumOverlayService extends Service {
         setInitiativeCue(null);initiativeReviewEpoch++;initiativeReviewPending=false;nextInitiativeScan=0;
         android.app.AlertDialog old=initiativeDialog;initiativeDialog=null;if(old!=null)try{old.dismiss();}catch(RuntimeException ignored){}
     }
-    private record PresenceRead(ElysiumPresenceView.Frame frame,ElysiumInitiative.Proposal initiative){}
-    private PresenceRead readPresence(boolean considerInitiative){
+    private record PresenceRead(ElysiumPresenceView.Frame frame,ElysiumInitiative.Proposal initiative,WorkerPresence worker,boolean workerActive){}
+    private PresenceRead readPresence(boolean considerInitiative,WorkerPresence worker){
         try{
             JSONObject snapshot=runtime.snapshot();ElysiumInitiative.Proposal suggestion=null;
             if(considerInitiative){
@@ -1472,8 +1568,8 @@ public final class ElysiumOverlayService extends Service {
                 }
                 suggestion=readerInitiative;
             }
-            return new PresenceRead(ElysiumPresenceView.project(snapshot),suggestion);
-        }catch(RuntimeException unavailable){return new PresenceRead(ElysiumPresenceView.project(null),null);}
+            return new PresenceRead(ElysiumPresenceView.project(snapshot),suggestion,worker,worker!=null&&worker.pin.index(snapshot,true)>=0);
+        }catch(RuntimeException unavailable){return new PresenceRead(ElysiumPresenceView.project(null),null,worker,false);}
     }
     private void reviewInitiative(){
         ElysiumInitiative.Proposal selected=visibleInitiative;
@@ -1528,9 +1624,9 @@ public final class ElysiumOverlayService extends Service {
         long ticket=frames.request(screenOn);
         if(!screenOn&&!Settings.canDrawOverlays(this)){hide();return;}
         if(ticket==0)return;boolean considerInitiative=initiativeEligible();if(!considerInitiative)clearInitiative();
-        try{reads.execute(()->{
+        WorkerPresence worker=workerPresence;try{reads.execute(()->{
             // The serial reader may have been occupied when the display went dark.
-            PresenceRead captured=frames.current(ticket)&&displayReady()?readPresence(considerInitiative):null;
+            PresenceRead captured=frames.current(ticket)&&displayReady()?readPresence(considerInitiative,worker):null;
             if(!ui.post(()->{
                 frames.release();
                 if(!alive||retiring||presence==null)return;
@@ -1539,6 +1635,7 @@ public final class ElysiumOverlayService extends Service {
                 if(!displayReady()){setScreenAvailable(false);return;}
                 if(!frames.current(ticket)){refresh();return;}
                 if(captured==null)return;
+                if(captured.worker()!=null&&captured.worker()==workerPresence){if(!captured.workerActive()||!workerPresence.scopeCurrent())retireWorkerPresence();else workerPresence.checked=android.os.SystemClock.elapsedRealtime();}
                 boolean quiet=settings.getBoolean("quiet",false);
                 presence.bindFrame(captured.frame(),quiet);
                 setInitiativeCue(initiativeEligible()?captured.initiative():null);
@@ -1565,7 +1662,7 @@ public final class ElysiumOverlayService extends Service {
         reposition();
     }
     @Override public void onDestroy(){
-        alive=false;if(pendingInitiativeHandoff!=null){pendingInitiativeHandoff.cancel();pendingInitiativeHandoff=null;}stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();retireScreenTranslation();clearInitiative();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
+        alive=false;retireWorkerPresence();if(pendingInitiativeHandoff!=null){pendingInitiativeHandoff.cancel();pendingInitiativeHandoff=null;}stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();retireScreenTranslation();clearInitiative();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
         if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).putBoolean("passive",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();screenTranslationWork.shutdownNow();
         if(registered)unregisterReceiver(screen);
         // Completed gestures are saved on release. Writing the cached frame here

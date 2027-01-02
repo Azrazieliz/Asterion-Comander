@@ -537,7 +537,8 @@ class PartialSession {
         String getStringExtra(String key){return raw;}
         void removeExtra(String key){raw=null;}
     }
-    class BrowserTab {String privateProfile,completedRestoreUrl,group="";boolean manualCheckpoint,desktop;}
+    class BrowserTab {String privateProfile,completedRestoreUrl,group="";boolean manualCheckpoint,desktop,rendererIncidentPending;}
+    static class BrowserRendererEvidence{static boolean restorePending(boolean manual,int expected,int actual,Object marker,boolean bundle){return false;}}
     List<BrowserTab> tabs=new ArrayList<>(),regularSelectionOrder=new ArrayList<>();
     int failAt,actions;
     boolean finished,reported;
@@ -645,6 +646,7 @@ import org.json.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 class PageFinish {
+    static class ControlEventJournal{static void write(PageFinish owner,String kind,String stage,String state,String reason,long duration){}}
     static final String START="about:blank",PAGE="https://reader.example.test/chapter",PRIOR="https://reader.example.test/contents";
     static class android {
         static class webkit {
@@ -883,7 +885,7 @@ class PageFinish {
         if(!failures.isEmpty())throw new AssertionError(failures.toString());
     }
 }
-""", *(SRC.with_name(name+".java") for name in ("BrowserNavigationPolicy", "TorAddressPolicy", "TorRoutePolicy", "BrowserScriptDialogGate")))
+""", *(SRC.with_name(name+".java") for name in ("BrowserNavigationPolicy", "TorAddressPolicy", "TorRoutePolicy", "BrowserScriptDialogGate", "BrowserRendererEvidence")))
 
 
 def test_browser_shutdown_retires_each_view_even_when_the_provider_stops(tmp_path):

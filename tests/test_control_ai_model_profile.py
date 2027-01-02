@@ -73,13 +73,16 @@ def test_owner_settings_are_local_and_not_tool_permissions():
     assert "guidance.length()>2000" in policy
     assert "outputTokens" in policy
     assert "authorization and security controls" in policy
-    assert "showPhoneAiPreferences" in view
-    assert "ControlAssistantPreferences.save" in view
+    chat=(JAVA/"AssistantActivity.java").read_text(encoding="utf8")
+    shared=(JAVA/"AssistantPreferencesWorkspace.java").read_text(encoding="utf8")
+    assert "common.addPreferences(page)" in view and "common.addPreferences(page)" in chat
+    assert "ControlAssistantPreferences.save" in shared
+    assert 'new Intent(this,MainActivity.class).putExtra("assistant_settings",true)' not in chat
 
 
 def test_encrypted_memory_contract_and_owner_review_controls():
     code=(JAVA/"ControlAssistantMemory.java").read_text(encoding="utf8")
-    ui=(JAVA/"MainActivity.java").read_text(encoding="utf8")
+    ui=(JAVA/"AssistantPreferencesWorkspace.java").read_text(encoding="utf8")
     model=(JAVA/"OnDeviceLlm.java").read_text(encoding="utf8")
     assert 'KeyStore.getInstance("AndroidKeyStore")' in code
     assert 'AES/GCM/NoPadding' in code
@@ -93,7 +96,9 @@ def test_encrypted_memory_contract_and_owner_review_controls():
     assert "ControlAssistantMemory.remember" in ui
     assert "ControlAssistantMemory.recent" in ui
     assert "ControlAssistantMemory.forget" in ui
-    assert "new AlertDialog.Builder(this)" in ui
+    assert "new AlertDialog.Builder(owner)" in ui
+    assert 'setPositiveButton("Delete"' in ui
+    assert "ControlAssistantMemory.forget(owner,id,true)" in ui
 
 
 def test_workspace_uses_existing_encrypted_store_and_retains_failed_turns():
@@ -103,7 +108,7 @@ def test_workspace_uses_existing_encrypted_store_and_retains_failed_turns():
     session=(JAVA/"AssistantSession.java").read_text(encoding="utf8")
     memory=(JAVA/"ControlAssistantMemory.java").read_text(encoding="utf8")
     assert "encrypted_local_chat_history_enabled" in prefs
-    assert "keepHistory.isChecked()" in view
+    assert "keepHistory.isChecked()" in (JAVA/"AssistantPreferencesWorkspace.java").read_text(encoding="utf8")
     assert "new Intent(this,AssistantActivity.class)" in view
     assert "Ask Asterion · on this phone" not in view
     assert "response does not execute app commands" not in view

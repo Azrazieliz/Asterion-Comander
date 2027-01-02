@@ -41,6 +41,8 @@ APPROVAL_HINT = (
 FIELDS = ("path", "parent", "name", "type", "folder", "size", "modified", "md5")
 PAGE_ACTION = "rounder.inventory.page"
 REQUEST_ID = re.compile(r"rounder-export-[0-9a-f]{32}")
+AUTHORITY_REVISION = re.compile(r"[0-9a-f]{64}")
+CONTROL_REVISION = "_control_authority_revision"
 
 
 class ExportError(RuntimeError):
@@ -89,7 +91,31 @@ def inner(response: dict, receipt_id: str, action: str) -> tuple[str, dict]:
     raise ExportError("Partner did not confirm the requested inventory output: " + APPROVAL_HINT)
 
 
-def call(action: str, payload: dict | None = None, *, receipt_id: str | None = None) -> tuple[str, dict, str]:
+def exact_inventory_revision() -> str:
+    """Discover the actual signed Rounder actions, not a local declaration."""
+    try:
+        pack = request("/app-bridge/capabilities", "POST", {"package": PACKAGE}, timeout=8.0).json()
+    except Exception as exc:
+        raise ExportError("Signed Rounder capability pack unavailable") from exc
+    if not isinstance(pack, dict) or pack.get("package") != PACKAGE or any(
+            pack.get(key) is not True for key in ("ok", "owner_approved", "capabilities_available")):
+        raise ExportError("Rounder signed inventory capability is not currently approved")
+    revision, actions = pack.get("authority_revision"), pack.get("actions")
+    if (not isinstance(revision, str) or not AUTHORITY_REVISION.fullmatch(revision) or
+            not isinstance(actions, list) or not all(isinstance(item, dict) for item in actions) or
+            any(sum(item.get("name") == name for item in actions) != 1
+                for name in ("rounder.inventory.meta", PAGE_ACTION))):
+        raise ExportError("Rounder did not publish the exact inventory capability pair")
+    return revision
+
+
+def require_inventory_revision(expected: str) -> None:
+    if not isinstance(expected, str) or not AUTHORITY_REVISION.fullmatch(expected) or exact_inventory_revision() != expected:
+        raise ExportError("Original signed Rounder capability revision changed; existing export preserved")
+
+
+def call(action: str, payload: dict | None = None, *, receipt_id: str | None = None,
+         authority_revision: str | None = None) -> tuple[str, dict, str]:
     if action not in ("rounder.inventory.meta", PAGE_ACTION):
         raise ExportError("Not a read-only inventory action")
     if receipt_id is None:
@@ -100,9 +126,18 @@ def call(action: str, payload: dict | None = None, *, receipt_id: str | None = N
         "package": PACKAGE, "action": action,
         "request_id": receipt_id, "payload": payload or {},
     }
+    # The current CLI always supplies the reviewed signed revision; preserve
+    # compatibility for earlier direct clients without silently upgrading an
+    # existing unpinned checkpoint into that reviewed identity.
+    route = "/app-bridge/invoke"
+    if authority_revision is not None:
+        if not isinstance(authority_revision, str) or not AUTHORITY_REVISION.fullmatch(authority_revision):
+            raise ExportError("Invalid signed Rounder capability revision")
+        body["expected_authority_revision"] = authority_revision
+        route = "/app-bridge/invoke-pinned"
     # Never automatically replay an uncertain POST, including a read-only one.
     try:
-        result = request("/app-bridge/invoke", "POST", body, timeout=11.0).json()
+        result = request(route, "POST", body, timeout=11.0).json()
     except Exception:
         result = None
     if result is not None:
@@ -113,15 +148,17 @@ def call(action: str, payload: dict | None = None, *, receipt_id: str | None = N
         else:
             return status, response, receipt_id
     try:
-        status, response = status_for(receipt_id, action)
+        status, response = status_for(receipt_id, action, authority_revision=authority_revision) if authority_revision is not None else status_for(receipt_id, action)
     except ExportError as exc:
         raise ExportError("Inventory action needs reconciliation; original receipt " + receipt_id) from exc
     return status, response, receipt_id
 
 
-def status_for(receipt_id: str, action: str) -> tuple[str, dict]:
+def status_for(receipt_id: str, action: str, *, authority_revision: str | None = None) -> tuple[str, dict]:
     # Read-only status queries can be retried; the original call never is.
     for attempt in range(4):
+        if authority_revision is not None:
+            require_inventory_revision(authority_revision)
         try:
             response = request("/app-bridge/operation", "POST",
                                {"package": PACKAGE, "request_id": receipt_id, "cancel": False}, timeout=10.0).json()
@@ -137,8 +174,8 @@ def status_for(receipt_id: str, action: str) -> tuple[str, dict]:
     raise ExportError("Operation status unknown after four read-only probes; original receipt " + receipt_id)
 
 
-def wait_for_inventory(max_wait: float, interval: float) -> dict:
-    state, meta, receipt = call("rounder.inventory.meta")
+def wait_for_inventory(max_wait: float, interval: float, authority_revision: str | None = None) -> dict:
+    state, meta, receipt = call("rounder.inventory.meta", authority_revision=authority_revision) if authority_revision is not None else call("rounder.inventory.meta")
     start = time.monotonic()
 
     def retryable_index_error() -> bool:
@@ -164,7 +201,7 @@ def wait_for_inventory(max_wait: float, interval: float) -> dict:
                 + detail[:180] + "; receipt " + receipt
             )
         time.sleep(interval)
-        state, meta = status_for(receipt, "rounder.inventory.meta")
+        state, meta = status_for(receipt, "rounder.inventory.meta", authority_revision=authority_revision) if authority_revision is not None else status_for(receipt, "rounder.inventory.meta")
     if state != "completed" or meta.get("complete_for_index_generation") is not True:
         raise ExportError("Index is not complete: " + str(meta.get("index_error") or meta.get("reason", state)))
     if type(meta.get("generation")) is not int or meta["generation"] < 1:
@@ -173,7 +210,7 @@ def wait_for_inventory(max_wait: float, interval: float) -> dict:
         raise ExportError("Approved directory missing")
     if not re.fullmatch(r"[0-9a-f]{24}", str(meta.get("account_fingerprint", ""))):
         raise ExportError("Account identity fingerprint missing")
-    return meta
+    return dict(meta, **{CONTROL_REVISION: authority_revision}) if authority_revision is not None else meta
 
 
 def default_directory() -> Path:
@@ -376,6 +413,10 @@ def _collect(metadata: dict, stem: Path, formats: str, max_pages: int) -> dict:
     scope_root = metadata["root"]
     generation = metadata["generation"]
     account = metadata["account_fingerprint"]
+    revision = metadata.get(CONTROL_REVISION)
+    if revision is not None and (not isinstance(revision, str) or not AUTHORITY_REVISION.fullmatch(revision)):
+        raise ExportError("Invalid signed Rounder capability revision")
+    revision_binding = {CONTROL_REVISION: revision} if revision is not None else {}
     jsonl_part = Path(str(stem) + ".jsonl.part")
     csv_part = Path(str(stem) + ".csv.part")
     checkpoint = Path(str(stem) + ".checkpoint.json")
@@ -393,6 +434,8 @@ def _collect(metadata: dict, stem: Path, formats: str, max_pages: int) -> dict:
                 stored.get("generation") != generation or
                 stored.get("account_fingerprint") != account):
             raise ExportError("Checkpoint belongs to another root or index generation")
+        if stored.get(CONTROL_REVISION) != revision:
+            raise ExportError("Checkpoint belongs to another or unpinned signed Rounder capability revision; existing export preserved")
         if stored.get("done") is True:
             summary = stored["summary"]
             if "outputs" not in summary:
@@ -428,7 +471,7 @@ def _collect(metadata: dict, stem: Path, formats: str, max_pages: int) -> dict:
         pages = 0
         stored = {"root": scope_root, "account_fingerprint": account, "generation": generation,
                   "after": cursor, "entries": count, "pages": pages,
-                  "jsonl_bytes": jsonl_part.stat().st_size, "csv_bytes": csv_part.stat().st_size}
+                  "jsonl_bytes": jsonl_part.stat().st_size, "csv_bytes": csv_part.stat().st_size, **revision_binding}
         write_checkpoint(checkpoint, stored)
     while not done:
         if pages >= max_pages:
@@ -441,12 +484,12 @@ def _collect(metadata: dict, stem: Path, formats: str, max_pages: int) -> dict:
                 raise ExportError("Saved page identity does not match the export checkpoint")
             # A crash can happen before Binder admission; lack of evidence
             # never authorizes a second invoke, even with a new request ID.
-            state, response = status_for(receipt, PAGE_ACTION)
+            state, response = status_for(receipt, PAGE_ACTION, authority_revision=revision) if revision is not None else status_for(receipt, PAGE_ACTION)
         else:
             receipt = "rounder-export-" + uuid.uuid4().hex
             write_checkpoint(checkpoint, dict(stored, pending_page={"request_id": receipt, "after": cursor, "page": pages + 1}))
             state, response, _ = call(PAGE_ACTION, {"generation": generation, "after": cursor, "format": "json"},
-                                      receipt_id=receipt)
+                                      receipt_id=receipt, **({"authority_revision": revision} if revision is not None else {}))
         if state != "completed":
             raise ExportError("Rounder page not complete; receipt " + receipt)
         if (response.get("generation") != generation or
@@ -484,7 +527,7 @@ def _collect(metadata: dict, stem: Path, formats: str, max_pages: int) -> dict:
         # Crash-safe resume requires committing both append logs before cursor.
         stored = {"root": scope_root, "account_fingerprint": account, "generation": generation,
                   "after": cursor, "entries": count, "pages": pages, "pages_complete": done,
-                  "jsonl_bytes": jsonl_part.stat().st_size, "csv_bytes": csv_part.stat().st_size}
+                  "jsonl_bytes": jsonl_part.stat().st_size, "csv_bytes": csv_part.stat().st_size, **revision_binding}
         write_checkpoint(checkpoint, stored)
     expected = metadata.get("entries")
     if expected is not None and count != expected:
@@ -525,7 +568,7 @@ def _collect(metadata: dict, stem: Path, formats: str, max_pages: int) -> dict:
         "private_local_export": True, "outputs": proofs,
     }
     record = {"done": False, "stage": "publishing", "root": scope_root,
-              "account_fingerprint": account, "generation": generation, "summary": summary}
+              "account_fingerprint": account, "generation": generation, "summary": summary, **revision_binding}
     write_checkpoint(checkpoint, record)
     return finish_publication(checkpoint, record, staged, finals, prepared=True)
 
@@ -541,7 +584,8 @@ def main() -> int:
     try:
         if args.max_pages < 1 or args.index_wait < 0 or args.poll_interval < 0.5:
             raise ExportError("Invalid bounded polling limits")
-        metadata = wait_for_inventory(args.index_wait, args.poll_interval)
+        revision = exact_inventory_revision()
+        metadata = wait_for_inventory(args.index_wait, args.poll_interval, revision)
         summary = collect(metadata, args.directory or default_directory(),
                           args.format, args.max_pages)
         print(json.dumps(summary, ensure_ascii=False))

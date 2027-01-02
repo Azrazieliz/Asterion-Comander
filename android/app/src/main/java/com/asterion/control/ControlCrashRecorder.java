@@ -35,21 +35,23 @@ final class ControlCrashRecorder {
             else android.os.Process.killProcess(android.os.Process.myPid());
         });
     }
-    private static String processSuffix(){
-        String process=Application.getProcessName();
-        return process!=null&&process.endsWith(":asterion_browser")?
-            "browser":"main";
-    }
-    private static File destination(Context owner,String suffix){
-        if(!suffix.equals("browser")&&!suffix.equals("main"))
+    private static File destination(Context owner,String role,boolean legacy){
+        if(!ControlCrashIdentity.knownRole(role)||legacy&&!"main".equals(role)&&!"browser".equals(role))
             throw new IllegalArgumentException("Unsupported process");
-        return new File(owner.getNoBackupFilesDir(),PREFIX+suffix+".json");
+        return new File(owner.getNoBackupFilesDir(),PREFIX+role+(legacy?"":"_v2")+".json");
     }
     private static void write(Context owner,Thread thread,Throwable error)throws Exception {
+        String process=Application.getProcessName();
+        String role=ControlCrashIdentity.role(owner.getPackageName(),process);
+        // Unknown/isolated roles that cannot write app-private storage must
+        // never overwrite a supported process's evidence.
+        if(role.isEmpty())return;
         JSONObject document=new JSONObject()
-            .put("schema_version",1)
+            .put("schema_version",2)
             .put("timestamp_ms",System.currentTimeMillis())
-            .put("process",processSuffix())
+            .put("process",role)
+            .put("process_name",process)
+            .put("pid",android.os.Process.myPid())
             .put("exception_type",error.getClass().getName())
             .put("thread_kind",thread==android.os.Looper.getMainLooper().getThread()?
                 "main":"background")
@@ -67,7 +69,7 @@ final class ControlCrashRecorder {
         }
         document.put("frames",frames);
         // Full exception causes/messages intentionally never persisted.
-        AtomicFile file=new AtomicFile(destination(owner,processSuffix()));
+        AtomicFile file=new AtomicFile(destination(owner,role,false));
         FileOutputStream out=null;
         try{
             out=file.startWrite();
@@ -82,7 +84,8 @@ final class ControlCrashRecorder {
     }
     static JSONObject last(Context context,String process){
         try{
-            File file=destination(context,process);
+            File file=destination(context,process,false);
+            if(!file.isFile()&&("main".equals(process)||"browser".equals(process)))file=destination(context,process,true);
             if(!file.isFile()||file.length()>16000)return new JSONObject()
                 .put("available",false);
             byte[] bytes;

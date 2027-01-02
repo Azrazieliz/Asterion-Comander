@@ -56,7 +56,7 @@ class OwnerOnboardingTests(unittest.TestCase):
                       "Microphone", "Usage access", "Battery restrictions",
                       "Install APK updates", "WireGuard VPN"):
             self.assertIn(label,permissions)
-        support=s.split("private void showSupportWorkspace(){",1)[1].split("private void showPhoneAiPreferences()",1)[0]
+        support=s.split("private void showSupportWorkspace(){",1)[1].split("private void showPhoneAiStatus()",1)[0]
         self.assertIn('"Android developer options"',support)
         self.assertIn("openPermissionStep(9)",support)
         self.assertNotIn('"Developer options"',permissions)

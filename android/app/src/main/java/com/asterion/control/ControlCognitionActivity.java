@@ -60,6 +60,21 @@ public final class ControlCognitionActivity extends Activity {
     private AlertDialog characterTransform;
     private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
     private WorkRows workRows;
+    private ElysiumWorkerManifestation.Pin focusedWorker;
+    private ElysiumWorkerDiscussionPanel workerDiscussion;
+    private void closeWorkerDiscussion(){ElysiumWorkerDiscussionPanel old=workerDiscussion;workerDiscussion=null;if(old!=null)old.close();}
+    private long workerMinimumEpoch;
+    private void acceptWorkerReview(Intent incoming){
+        String token=incoming.getStringExtra(ElysiumWorkerManifestation.EXTRA);if(token==null)return;incoming.removeExtra(ElysiumWorkerManifestation.EXTRA);
+        closeWorkerDiscussion();focusedWorker=ElysiumWorkerManifestation.claim(token);
+        if(focusedWorker==null){showNotice("The selected Work manifestation review expired.");return;}
+        workerMinimumEpoch=refreshEpoch.incrementAndGet();select("Work");
+    }
+    private boolean workerReviewScope(ElysiumWorkerManifestation.Pin pin){
+        AssistantConversation owner=AssistantSession.INSTANCE.conversation;
+        return owner!=null&&pin.project().equals(owner.project)&&(pin.conversation().isEmpty()||pin.conversation().equals(owner.id));
+    }
+
     private ElysiumInitiative.Proposal initiative;
     private ElysiumInitiativeHandoff.Pending initiativeHandoff;
     private long initiativeHandoffMinimumEpoch;private boolean initiativeHandoffPresenting;
@@ -194,7 +209,7 @@ public final class ControlCognitionActivity extends Activity {
         // after that turn; every change during an actual read still invalidates it.
         ui.post(()->{
             if(!alive||!started||pendingForeground!=ticket)return;
-            pendingForeground=-1;acceptInitiativeHandoffIntent(getIntent());refresh();
+            pendingForeground=-1;acceptInitiativeHandoffIntent(getIntent());acceptWorkerReview(getIntent());refresh();
             String receipt=getIntent().getStringExtra(FolderLocalOperation.REPOSITORY_RECEIPT_EXTRA);
             if(receipt!=null){
                 getIntent().removeExtra(FolderLocalOperation.REPOSITORY_RECEIPT_EXTRA);
@@ -208,9 +223,10 @@ public final class ControlCognitionActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent incoming){
         super.onNewIntent(incoming);setIntent(incoming);
-        if(alive&&started&&pendingForeground<0){acceptInitiativeHandoffIntent(incoming);refresh();}
+        if(alive&&started&&pendingForeground<0){acceptInitiativeHandoffIntent(incoming);acceptWorkerReview(incoming);refresh();}
     }
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);
+        if(focused&&alive&&started&&focusedWorker!=null){workerMinimumEpoch=refreshEpoch.incrementAndGet();refresh();}
         if(focused&&alive&&started&&initiativeHandoff!=null){initiativeHandoffMinimumEpoch=refreshEpoch.incrementAndGet();refresh();}
     }
     @Override protected void onResume(){super.onResume();
@@ -221,7 +237,7 @@ public final class ControlCognitionActivity extends Activity {
         observation.start();bindPresence();if(workRows!=null)refresh();}
     @Override protected void onPause(){if(voiceTurn!=null){voiceTurn.close();voiceTurn=null;}observation.stop();super.onPause();}
     @Override protected void onStop(){
-        retireInitiativeHandoff();
+        retireInitiativeHandoff();closeWorkerDiscussion();focusedWorker=null;
         if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}
         if(nexusOperationalPanel!=null)nexusOperationalPanel.suspendActive();
         if(officeRevisionPanel!=null)officeRevisionPanel.suspendActive();
@@ -248,7 +264,7 @@ public final class ControlCognitionActivity extends Activity {
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){
-        retireInitiativeHandoff();
+        retireInitiativeHandoff();closeWorkerDiscussion();
         if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}
         if(nexusOperationalPanel!=null){nexusOperationalPanel.close();nexusOperationalPanel=null;}
         if(officeRevisionPanel!=null){officeRevisionPanel.close();officeRevisionPanel=null;}
@@ -282,7 +298,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void rememberMemoryDraft(){if(memoryQuery!=null)memoryInput=memoryInput.edit(memoryQuery.getText());}
     private void select(String selection){
-        if(!"Work".equals(selection))retireInitiativeHandoff();
+        if(!"Work".equals(selection)){retireInitiativeHandoff();closeWorkerDiscussion();focusedWorker=null;}
         // A delayed Work submission can navigate during a Character edit.
         // Retire that unconfirmed action synchronously, not the selected view.
         if(characterTransform!=null&&!"Presence".equals(selection)){
@@ -461,6 +477,8 @@ public final class ControlCognitionActivity extends Activity {
                     }
                 }
                 state=captured;memoryMatches=capturedMatches;memoryUnavailable=memoryFailed;
+                if(workerDiscussion!=null&&!workerDiscussion.current(captured))closeWorkerDiscussion();
+                if(focusedWorker!=null&&!searchOnly&&read.epoch()>=workerMinimumEpoch)workerMinimumEpoch=0;
                 CharSequence message=notice.getText();
                 if(read.manual()||!issue.isEmpty()||STATE_ERROR.contentEquals(message)||SEARCH_ERROR.contentEquals(message))
                     showNotice(issue);
@@ -730,6 +748,12 @@ public final class ControlCognitionActivity extends Activity {
             }
             card(unavailable);return;
         }
+        if(focusedWorker!=null){
+            if(workerMinimumEpoch!=0||!hasWindowFocus()){card(card("Opening the selected Work invocation…",null));return;}
+            int selectedIndex=workerReviewScope(focusedWorker)?focusedWorker.index(state,false):-1;
+            if(selectedIndex<0){card(card("The selected invocation is no longer available.",null));body.addView(button("Back to all Work",()->{closeWorkerDiscussion();focusedWorker=null;renderBody();}));return;}
+            else{body.addView(button("Back to all Work",()->{closeWorkerDiscussion();focusedWorker=null;renderBody();}));renderFocusedWorker(selectedIndex,tasks.optJSONObject(selectedIndex));return;}
+        }
         if(tasks.length()==0){LinearLayout empty=card("No ongoing work","Start a task in Chat. Its progress and results will appear here.");card(empty);return;}
         if(rows.links.limited)body.addView(text("Partial dependency map. Open Evidence for each task’s recorded inputs.",13,DesignSystem.WARNING,false));
         WorkRows.Filter filter=workFilter;
@@ -752,6 +776,34 @@ public final class ControlCognitionActivity extends Activity {
             tasksVisible=rows.nextLimit(filter,shown);
             renderBody();
         }));
+    }
+    private void renderFocusedWorker(int index,JSONObject task){
+        ElysiumWorkerManifestation.Pin pin=focusedWorker;WorkRows observed=workRows;
+        String objective=task.optString("objective","Reviewed Work lane");
+        LinearLayout exact=card(objective,"Original reviewed invocation · "+human(task.optString("status","unknown")));
+        exact.addView(text(task.optBoolean("workerActive",false)?"The scheduler reports an active invocation.":"This invocation is no longer active.",14,DesignSystem.MUTED,false));
+        if(pin.index(state,true)==index){
+            gap(exact,10);exact.addView(button("Discuss this Work invocation",()->{
+                if(!alive||!started||focusedWorker!=pin||observed!=workRows||!workerReviewScope(pin)||pin.index(state,true)!=index)return;
+                closeWorkerDiscussion();AssistantConversation owner=AssistantSession.INSTANCE.conversation;
+                if(owner==null)return;
+                workerDiscussion=new ElysiumWorkerDiscussionPanel(this,runtime,pin,owner,
+                    ()->alive&&started&&focusedWorker==pin&&workerReviewScope(pin)&&pin.index(state,true)>=0,
+                    closed->{if(workerDiscussion==closed)workerDiscussion=null;});
+                workerDiscussion.show();
+            }));
+        }
+        JSONObject result=task.optJSONObject("result");
+        if(result!=null){
+            gap(exact,10);exact.addView(text(workResultPreview(task.optString("operation"),task,1200),14,DesignSystem.TEXT,false));
+            exact.addView(button("Open original result",()->{
+                if(!alive||!started||!"Work".equals(tab)||focusedWorker!=pin||observed!=workRows||!workerReviewScope(pin)||pin.index(state,false)!=index)return;
+                showResult(objective,result,new WorkEvidence(index),workResultPreview(task.optString("operation"),task,50000));
+            }));
+        }
+        // No scheduler control is admitted by this display handoff. The
+        // normal Work screen retains its existing independent owner controls.
+        card(exact);
     }
     /** A blocked result is evidence, not necessarily resumable work. Review
      * remains available even when a control would be ignored or lose an
@@ -1908,6 +1960,7 @@ public final class ControlCognitionActivity extends Activity {
             bindCharacterAlternatives(panel,selected);
             if(characters.canFloat(selected)){
                 gap(panel,8);panel.addView(button("Use this view over other apps",()->floatCharacter(selected,false)));
+                gap(panel,8);panel.addView(button("Represent an active reviewed Work lane",()->chooseWorkerCharacter(selected)));
                 if(selected.mode()==ElysiumCharacter.MODEL&&selected.timeline().selected()!=null){
                     gap(panel,8);panel.addView(button("Play this clip over other apps",()->floatCharacter(selected,true)));
                     gap(panel,8);panel.addView(button("Use this clip for contextual movement",()->chooseContextualClip(selected)));
@@ -1936,6 +1989,7 @@ public final class ControlCognitionActivity extends Activity {
         boolean active=ElysiumOverlayService.isRunning();
         gap(presenceCard,8);presenceCard.addView(button(active?"Hide from screen":"Show over other apps",()->{if(ElysiumOverlayService.isRunning()){prefs.edit().putBoolean("visible",false).apply();reportPresence("hide");stopService(new Intent(this,ElysiumOverlayService.class));renderBody();}else showOverlay();}));
         if(active){
+            if(ElysiumOverlayService.hasWorkerCharacter()){gap(presenceCard,8);presenceCard.addView(button("Dismiss Work manifestation",()->{ElysiumOverlayService.dismissWorkerCharacter();renderBody();}));}
             boolean passive=prefs.getBoolean("passive",false);
             gap(presenceCard,8);presenceCard.addView(button(passive?"Enable Elysium touch":"Make Elysium viewing only",()->{
                 if(!ElysiumOverlayService.setPassive(!passive))
@@ -2118,6 +2172,26 @@ public final class ControlCognitionActivity extends Activity {
             else recordPresentedInitiative(proposal,false);
             refresh();
         }catch(Exception withdrawn){showNotice("The retained result is no longer available.");refresh();}
+    }
+    private void chooseWorkerCharacter(ElysiumCharacter.Selected selected){
+        if(!alive||!started||!"Presence".equals(tab)||!characters.canFloat(selected))return;
+        if(!ElysiumOverlayService.canReceiveCharacter()){showNotice("Show Elysium over other apps first.");return;}
+        AssistantConversation owner=AssistantSession.INSTANCE.conversation;
+        if(owner==null)return;
+        List<ElysiumWorkerManifestation.Choice> choices=ElysiumWorkerManifestation.choices(state,owner.project,owner.id);
+        if(choices.isEmpty()){showNotice("No currently active owner-reviewed parallel Work lane in this conversation or project.");refresh();return;}
+        String[] names=choices.stream().map(ElysiumWorkerManifestation.Choice::title).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("Select the active Work lane").setItems(names,(dialog,index)->{
+            ElysiumWorkerManifestation.Pin pin=choices.get(index).pin();
+            if(!alive||!started||!"Presence".equals(tab)||characters.selected()!=selected||!workerReviewScope(pin)||pin.index(state,true)<0){showNotice("The selected invocation is no longer active.");return;}
+            new AlertDialog.Builder(this).setTitle("Show this exact Work manifestation?")
+                .setMessage("Display "+selected.displayName()+" separately from Elysium's main presence, for this exact active invocation only. Tap to review its original Work status and results; long press to dismiss. It will close when the invocation settles, changes, or permission ends. This is the same Control intelligence, not a separate conversational agent. No voice, capture or new action permission is granted.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Show Work manifestation",(d,w)->{
+                    if(!alive||!started||!"Presence".equals(tab)||characters.selected()!=selected||!workerReviewScope(pin)||pin.index(state,true)<0)return;
+                    if(!ElysiumOverlayService.moveWorkerCharacter(characters,selected,pin))showNotice("The Work invocation or Character display is unavailable.");
+                    else showNotice("Checking this exact Work invocation and signed Character access.");
+                }).show();
+        }).setNegativeButton("Cancel",null).show();
     }
     private void chooseContextualClip(ElysiumCharacter.Selected selected){
         if(!alive||!started||!"Presence".equals(tab)||!characters.canFloat(selected))return;

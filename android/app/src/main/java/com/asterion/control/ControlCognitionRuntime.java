@@ -3057,6 +3057,79 @@ public final class ControlCognitionRuntime {
         if(stop.getAsBoolean())throw new InterruptedException("private_windows_source_revoked");
         return result.put("retention","private-transient-windows-observation").put("externalEffectsAuthorized",false);
     }
+    /** The ordinary native intelligence discusses one exact scheduler
+     * observation, not an interactive channel to the executing worker. All
+     * conversation state is volatile and this route never calls the action
+     * resolver, integrates learning, queues Work, or contacts a provider. */
+    final class WorkerDiscussion implements AutoCloseable {
+        private final ControlWorkEvidence.StatusAdmission source;
+        private final String project,conversation,transientConversation="elysium-worker:"+java.util.UUID.randomUUID();
+        private final java.util.function.BooleanSupplier ownerScope;
+        private final java.util.concurrent.atomic.AtomicBoolean closed=new java.util.concurrent.atomic.AtomicBoolean();
+        private final java.util.concurrent.atomic.AtomicBoolean answering=new java.util.concurrent.atomic.AtomicBoolean();
+        private volatile JSONObject context;
+        private final boolean allowModel;
+        private final JSONArray learnedPins=new JSONArray();
+        WorkerDiscussion(ControlWorkEvidence.StatusAdmission source,String project,String conversation,java.util.function.BooleanSupplier ownerScope){
+            this.source=source;this.project=project;this.conversation=conversation;this.ownerScope=ownerScope;
+            allowModel=ControlAssistantPreferences.reuseHistory(app);
+        }
+        boolean current(){
+            return !closed.get()&&ownerScope.getAsBoolean()&&(!allowModel||ControlAssistantPreferences.reuseHistory(app))&&source.lease().stateCurrent();
+        }
+        ControlCognitivePresentation.Reply ask(String text)throws Exception{
+            if(text==null||text.isBlank()||!current()||!answering.compareAndSet(false,true))throw new SecurityException("work_manifestation_discussion_revoked");
+            try{
+                JSONObject evidence=source.evidence();String root=evidence.getString("sourceRoot");
+                if(!root.startsWith("reviewed-work-status:")||!"typed-observation".equals(evidence.opt("kind"))||
+                    !ControlReviewedEvidence.sha(evidence.getString("text")).equals(evidence.opt("sourceSha256")))throw new SecurityException("work_manifestation_source_changed");
+                String turn=java.util.UUID.randomUUID().toString();
+                JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("text",text)
+                    .put("objectiveId",turn).put("requestId",turn).put("project",project).put("conversation_id",transientConversation)
+                    .put("language","auto").put("reviewedSources",new JSONArray().put(evidence));
+                JSONObject prior=context;
+                long reservation=resourceReservation(new JSONObject(request.toString()).put("context",prior));
+                if(allowModel)reservation=sharedDialogueReservation(reservation,project,conversation);
+                request.put("memory_bytes",reservation);
+                java.util.function.BooleanSupplier stop=()->!current();
+                java.util.concurrent.atomic.AtomicReference<JSONObject> learner=new java.util.concurrent.atomic.AtomicReference<>();
+                JSONObject result=transientInteraction(request,prior,stop,quantum->{
+                    if(stop.getAsBoolean()||!"cognition.interact".equals(quantum.opt("operation")))throw new InterruptedException("work_manifestation_discussion_revoked");
+                    if(allowModel)sharedDialogueRoots(learnedPins,new ScreenLanguageScope(project,conversation,()->!stop.getAsBoolean()));
+                    JSONObject computed=executeReviewedDialogueQuantum(quantum,project,conversation,allowModel,learner,learnedPins);
+                    if(stop.getAsBoolean())throw new InterruptedException("work_manifestation_discussion_revoked");return computed;
+                });
+                if(stop.getAsBoolean())throw new InterruptedException("work_manifestation_discussion_revoked");
+                if(Boolean.TRUE.equals(result.opt("externalEffectsAuthorized")))throw new SecurityException("work_manifestation_effect_claim_unadmitted");
+                result.put("retention","volatile-history-disabled");
+                ControlCognitivePresentation.Reply reply=ControlCognitivePresentation.interaction(result);
+                // An action proposal is not an answer from the worker and
+                // must never become an actionable presentation in this path.
+                if(reply.exactActionProposal()||"awaiting-action".equals(result.optString("state")))
+                    return new ControlCognitivePresentation.Reply("This discussion is read-only. Use the original Work workspace to review any requested change.","unresolved");
+                JSONObject next=result.optJSONObject("context");
+                if(reply.communicative()){
+                    if(next==null)throw new SecurityException("work_manifestation_answer_source_lost");
+                    JSONArray dependencies=next.optJSONArray("sourceDependencies");boolean exact=false;
+                    for(int i=0;dependencies!=null&&i<dependencies.length();i++)if(root.equals(dependencies.optString(i)))exact=true;
+                    if(!exact)throw new SecurityException("work_manifestation_answer_source_lost");
+                    retainSharedDialogueContext(next,learnedPins);
+                    if(!stop.getAsBoolean())context=next;else context=null;
+                }
+                if(stop.getAsBoolean())throw new InterruptedException("work_manifestation_discussion_revoked");
+                return reply;
+            }finally{answering.set(false);}
+        }
+        public void close(){closed.set(true);context=null;}
+    }
+    WorkerDiscussion openWorkerDiscussion(ElysiumWorkerManifestation.Pin pin,String project,String conversation,
+                                         java.util.function.BooleanSupplier ownerScope)throws Exception{
+        if(ownerScope==null||!ownerScope.getAsBoolean())throw new SecurityException("work_manifestation_owner_scope_changed");
+        ControlWorkEvidence.StatusAdmission status=tasks.exactManifestationStatus(pin,project,conversation);
+        WorkerDiscussion discussion=new WorkerDiscussion(status,project,conversation,ownerScope);
+        if(!discussion.current()){discussion.close();throw new SecurityException("work_manifestation_invocation_changed");}
+        return discussion;
+    }
     JSONObject converseReviewedEvidence(JSONObject original,JSONObject context,JSONArray sources,
                                       java.util.function.BooleanSupplier current,boolean useSavedContext,
                                       java.util.function.BooleanSupplier cancelled)throws Exception{

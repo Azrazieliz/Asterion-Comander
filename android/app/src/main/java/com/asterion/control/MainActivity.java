@@ -548,6 +548,11 @@ public final class MainActivity extends Activity {
       case 10:return "Owner requested exit";
       case 11:return "App stopped by the owner";
       case 12:return "Dependency exited";
+      case 14:return "Android process freezer termination";
+      case 15:return "Package state changed";
+      case 16:return "Package was updated";
+      case 17:return "Android memory limiter";
+      case 18:return "Android detected an anomaly";
       default:return "Other or unidentified Android exit";
     }
   }
@@ -566,7 +571,7 @@ public final class MainActivity extends Activity {
       JSONObject log,exits;
       try{log=ControlEventJournal.snapshot(this,120);}
       catch(Exception e){runOnUiThread(()->{if(!destroyed)toast("Control event history unavailable.");});return;}
-      try{exits=ControlCrashDiagnostics.recentExitHistory(this);}
+      try{exits=ControlCrashDiagnostics.recentOwnerExitHistory(this);}
       catch(Exception e){exits=new JSONObject();}
       final JSONObject data=log,exitData=exits;long capturedMs=System.currentTimeMillis();
       runOnUiThread(()->{if(!destroyed)renderLocalDiagnostics(data,exitData,capturedMs);});
@@ -598,7 +603,7 @@ public final class MainActivity extends Activity {
       entries.removeAllViews();
       int mode=filter.getSelectedItemPosition(),shown=0;
       if(mode==2){
-        if(history==null){
+        if(history==null||!exits.optBoolean("supported")){
           wide(entries,t("Android process exit history is unavailable on this device or could not be read.",13,DesignSystem.MUTED,false));
           return;
         }
@@ -607,7 +612,25 @@ public final class MainActivity extends Activity {
           int reason=e.optInt("reason_code",-1);LinearLayout item=card();
           wide(item,t(localExitMeaning(reason),15,DesignSystem.TEXT,true));
           margin(item,t(incidentTime(e.optLong("timestamp_ms")),12,DesignSystem.MUTED,false),6);
-          margin(item,t("Android exit reason "+reason+" · status "+e.optInt("status"),12,DesignSystem.MUTED,false),5);
+          String role=ControlCrashIdentity.role(getPackageName(),e.optString("process"));
+          margin(item,t(ControlCrashIdentity.label(role)+" · "+ControlCrashIdentity.importantLabel(e.optInt("importance",-1)),13,DesignSystem.TEXT,true),5);
+          if(!role.isEmpty())margin(item,t(e.optString("process"),11,DesignSystem.MUTED,false),4);
+          long pss=e.optLong("pss_kb",0),rss=e.optLong("rss_kb",0);
+          String memory=pss>0||rss>0?(pss>0?"PSS "+android.text.format.Formatter.formatFileSize(this,pss*1024):"PSS unavailable")+
+            " · "+(rss>0?"RSS "+android.text.format.Formatter.formatFileSize(this,rss*1024):"RSS unavailable"):
+            "No Android exit memory sample recorded";
+          margin(item,t(memory,12,DesignSystem.MUTED,false),5);
+          JSONObject javaEvidence=e.optJSONObject("matched_java_evidence");
+          boolean correlated=javaEvidence!=null&&"matching_process_pid_and_time".equals(javaEvidence.optString("correlation"));
+          if(correlated){
+            margin(item,t("Matching Java exception · "+javaEvidence.optString("exception_type"),13,DesignSystem.WARNING,true),8);
+            JSONObject frame=javaEvidence.optJSONObject("control_frame");
+            if(frame!=null)margin(item,t(frame.optString("class")+"."+frame.optString("method")+
+              (frame.optString("source").isEmpty()?"":" · "+frame.optString("source"))+
+              (frame.optInt("line",-1)>0?":"+frame.optInt("line"):""),12,DesignSystem.TEXT,false),4);
+          }
+          margin(item,t(ControlCrashIdentity.nextAction(reason,correlated),13,DesignSystem.TEXT,false),8);
+          margin(item,t("Android exit code "+reason+" · status "+e.optInt("status"),11,DesignSystem.MUTED,false),5);
           wide(entries,item);gap(entries,8);shown++;
         }
       }else if(events!=null){
@@ -621,6 +644,7 @@ public final class MainActivity extends Activity {
           margin(item,t("Recorded reason: "+eventLabel(e.optString("reason_code"))+
             (e.optLong("duration_ms")>0?" · "+e.optLong("duration_ms")+" ms":""),12,DesignSystem.MUTED,false),4);
           String actionable=ConnectionDiagnostics.eventDetail(e.optString("kind"),e.optString("stage"),e.optString("reason_code"),e.optString("state"));
+          if(actionable.isEmpty())actionable=BrowserRendererEvidence.detail(e.optString("kind"),e.optString("stage"),e.optString("reason_code"),e.optString("state"));
           if(!actionable.isEmpty())margin(item,t(actionable,13,DesignSystem.TEXT,false),7);
           wide(entries,item);gap(entries,8);shown++;
         }
@@ -2565,12 +2589,12 @@ public final class MainActivity extends Activity {
   }
   private void showAssistantSettingsWorkspace(){
     OwnerWorkspace page=new OwnerWorkspace(this,"Assistant settings");
-    page.row("settings","Reasoning and preferences","Current effort: "+ControlAssistantPreferences.effort(this),()->{page.dialog.dismiss();showPhoneAiPreferences();});
+    AssistantPreferencesWorkspace common=new AssistantPreferencesWorkspace(this,io,
+      ()->!destroyed&&foregroundActivity()==this,()->true,()->{},"General");
+    common.addPreferences(page);
     page.row("activity","Native runtime","Check the local kernel and device qualification",()->{page.dialog.dismiss();showPhoneAiStatus();});
     page.row("info","Language sources","Native dictionary attribution and licences",()->{page.dialog.dismiss();LanguageSourceCredits.show(this);});
-    page.heading("Memory");
-    page.row("storage","Remember","Save an explicit fact or correction",()->{page.dialog.dismiss();showAiRemember();});
-    page.row("storage","Review memories","Manage saved local knowledge",()->{page.dialog.dismiss();showAiMemoryReview();});
+    common.addMemory(page);
     page.show();
   }
   private void showSupportWorkspace(){
@@ -2601,144 +2625,6 @@ public final class MainActivity extends Activity {
   }
 
   /** Explicit owner action. Preferences stay in this signed app's private data. */
-  private void showPhoneAiPreferences(){
-    LinearLayout panel=new LinearLayout(this);
-    panel.setOrientation(LinearLayout.VERTICAL);
-    panel.setPadding(dp(18),dp(10),dp(18),dp(4));
-    TextView hint=t("Reasoning effort and topics are owner-controlled locally. "+
-      "These preferences do not grant device permissions or authorize actions.",
-      12,DesignSystem.MUTED,false);
-    panel.addView(hint);
-    String[] labels={"Fast","Balanced","Deep"};
-    Spinner effortChoice=new Spinner(this);
-    ArrayAdapter<String> adapter=new ArrayAdapter<>(this,
-      android.R.layout.simple_spinner_item,labels);
-    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-    effortChoice.setAdapter(adapter);
-    String current=ControlAssistantPreferences.effort(this);
-    effortChoice.setSelection("fast".equals(current)?0:"deep".equals(current)?2:1);
-    panel.addView(effortChoice);
-    EditText guidance=input(ControlAssistantPreferences.guidance(this),false,
-      "Optional guidance about response style, creative topics and detail");
-    guidance.setSingleLine(false);
-    guidance.setMinLines(3);
-    guidance.setMaxLines(5);
-    guidance.setInputType(InputType.TYPE_CLASS_TEXT|
-      InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-    panel.addView(guidance);
-    CheckBox keepHistory=new CheckBox(this);
-    keepHistory.setText("Remember local AI conversations (encrypted on device)");
-    keepHistory.setChecked(ControlAssistantPreferences.saveHistory(this));
-    panel.addView(keepHistory);
-    CheckBox reuseHistory=new CheckBox(this);
-    reuseHistory.setText("Recover relevant previous conversations in local chat only");
-    reuseHistory.setChecked(ControlAssistantPreferences.reuseHistory(this));
-    reuseHistory.setEnabled(keepHistory.isChecked());
-    keepHistory.setOnCheckedChangeListener((button,checked)->reuseHistory.setEnabled(checked));
-    panel.addView(reuseHistory);
-    new AlertDialog.Builder(this)
-      .setTitle("Local Asterion AI preferences")
-      .setView(panel)
-      .setPositiveButton("Save locally",(dialog,which)->{
-        try{
-          String level=new String[]{"fast","balanced","deep"}[
-            effortChoice.getSelectedItemPosition()];
-          ControlAssistantPreferences.save(this,level,
-            guidance.getText().toString(),keepHistory.isChecked(),reuseHistory.isChecked());
-          toast("Local AI preferences saved");
-        }catch(Exception e){
-          toast("Could not save local preferences: "+e.getClass().getSimpleName());
-        }
-      })
-      .setNegativeButton("Cancel",null).show();
-  }
-
-  /** Explicit on-phone confirmation; no automatic ingestion of private apps. */
-  private void showAiRemember(){
-    LinearLayout form=new LinearLayout(this);
-    form.setOrientation(LinearLayout.VERTICAL);
-    form.setPadding(dp(18),dp(8),dp(18),dp(4));
-    EditText project=input("General",false,"Project or memory category");
-    form.addView(project);
-    EditText content=input("",false,"Fact or correction for local Asterion to remember");
-    content.setSingleLine(false);
-    content.setMinLines(4);
-    content.setMaxLines(7);
-    content.setInputType(InputType.TYPE_CLASS_TEXT|
-      InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-    form.addView(content);
-    new AlertDialog.Builder(this)
-      .setTitle("Save private assistant memory")
-      .setMessage("Only what you explicitly save is retained. "+
-        "Stored encrypted on this phone; never sent to ChatGPT or GitHub.")
-      .setView(form)
-      .setPositiveButton("Remember",(dialog,which)->{
-        try{
-          ControlAssistantMemory.remember(this,
-            project.getText().toString().trim(),"explicit_owner_memory",
-            content.getText().toString().trim(),true);
-          toast("Saved in encrypted local memory");
-        }catch(Exception e){
-          toast("Memory not saved: "+e.getClass().getSimpleName());
-        }
-      }).setNegativeButton("Cancel",null).show();
-  }
-
-  private void showAiMemoryReview(){
-    io.execute(()->{
-      org.json.JSONArray memories=null;
-      String error="";
-      try{memories=ControlAssistantMemory.recent(this,80);}
-      catch(Exception e){error=e.getClass().getSimpleName();}
-      final org.json.JSONArray saved=memories;
-      final String failure=error;
-      runOnUiThread(()->{
-        if(destroyed)return;
-        if(!failure.isEmpty()){
-          new AlertDialog.Builder(this).setTitle("Encrypted memory unavailable")
-            .setMessage(failure).setPositiveButton("Close",null).show();
-          return;
-        }
-        if(saved==null||saved.length()==0){
-          new AlertDialog.Builder(this).setTitle("Local assistant memory")
-            .setMessage("No owner-approved memories saved yet.")
-            .setPositiveButton("Close",null).show();return;
-        }
-        String[] descriptions=new String[saved.length()];
-        for(int i=0;i<saved.length();i++){
-          JSONObject row=saved.optJSONObject(i);
-          if(row==null){descriptions[i]="Unavailable memory";continue;}
-          String plain=row.optString("content","");
-          descriptions[i]=row.optString("project","General")+" · "+
-            (plain.length()>75?plain.substring(0,75)+"…":plain);
-        }
-        new AlertDialog.Builder(this).setTitle("Review encrypted memories")
-          .setItems(descriptions,(dialog,which)->{
-            JSONObject row=saved.optJSONObject(which);
-            if(row==null)return;
-            String id=row.optString("id","");
-            new AlertDialog.Builder(this)
-              .setTitle("Owner-saved memory")
-              .setMessage(row.optString("content",""))
-              .setPositiveButton("Forget",(d,w)->{
-                new AlertDialog.Builder(this)
-                  .setTitle("Forget this memory?")
-                  .setMessage("Deletion is permanent for this saved entry.")
-                  .setPositiveButton("Delete",(confirm,chosen)->{
-                    try{
-                      if(ControlAssistantMemory.forget(this,id,true))
-                        toast("Memory deleted");
-                      else toast("Memory no longer exists");
-                    }catch(Exception e){
-                      toast("Memory deletion failed: "+e.getClass().getSimpleName());
-                    }
-                  }).setNegativeButton("Cancel",null).show();
-              }).setNegativeButton("Close",null).show();
-          }).setNegativeButton("Close",null).show();
-      });
-    });
-  }
-
   /** Phone is the AI head. No PC or cloud model endpoint is consulted. */
   private void showPhoneAiStatus(){ModelStatusWorkspace.show(this,io);}
   private void showPhoneAiChat(){startActivity(new Intent(this,AssistantActivity.class).putExtra(AssistantActivity.FROM_LAUNCHER,true));}
@@ -5815,6 +5701,12 @@ public final class MainActivity extends Activity {
         wide(panel,t("Observed from the locally authorized signed provider. Published metadata is not proof of executed workflows.",12,DesignSystem.MUTED,false));gap(panel,12);
         String library=nexusLibraryNotice(pkg,data);
         if(!library.isEmpty()){wide(panel,t(library,13,DesignSystem.WARNING,true));gap(panel,12);}
+        // The signed registry exposes actual owner operations before technical
+        // inventory. Selecting this view does not read the granted folder yet.
+        if(RounderInventoryWorkspace.supports(data))
+          settingRow(panel,"storage","Review granted Rounder inventory","Read only the original folder metadata grant; no files are opened.",()->{
+            if(!destroyed&&foregroundActivity()==this)RounderInventoryWorkspace.show(this,io,data);
+          });
         showPartnerActions(panel,data);
         JSONArray knowledge=data.optJSONArray("knowledge");
         for(String category:new String[]{"mode","model","limit","known_issue","data_format","owner_change"}){

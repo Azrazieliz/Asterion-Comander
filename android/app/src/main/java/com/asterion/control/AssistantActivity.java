@@ -1136,19 +1136,17 @@ public final class AssistantActivity extends Activity {
     }
     private void modelSettings(){
         OwnerWorkspace page=new OwnerWorkspace(this,"Assistant settings");
-        page.heading("Reasoning");
-        String[] modes={"fast","balanced","deep"},names={"Fast","Balanced","Deep"};
-        for(int i=0;i<modes.length;i++){
-            final String effort=modes[i];
-            page.row("activity",names[i],effort.equals(ControlAssistantPreferences.effort(this))?"Current selection":"Choose this response effort",()->{
-                if(!idle())return;ControlAssistantPreferences.save(this,effort,ControlAssistantPreferences.guidance(this));page.dialog.dismiss();render();
-            });
-        }
+        AssistantConversation owner=session.conversation;String project=owner.project;
+        AssistantPreferencesWorkspace common=new AssistantPreferencesWorkspace(this,session.work,
+            ()->alive&&chatStartup.attached()&&session.conversation==owner&&project.equals(owner.project),this::idle,this::render,project);
+        common.addPreferences(page);
         page.heading("Conversation");
-        page.row("storage","Project",session.conversation.project,()->{page.dialog.dismiss();changeProject();});
-        page.row("settings","Memory and history","Manage local preferences",()->{page.dialog.dismiss();startActivity(new Intent(this,MainActivity.class).putExtra("assistant_settings",true));});
-        page.row("activity","Native runtime","Check the local kernel and device qualification",()->{page.dialog.dismiss();ModelStatusWorkspace.show(this,session.work);});
+        page.row("storage","Project",owner.project,()->{page.dialog.dismiss();changeProject();});
         page.row("speaker","Voice language",VoiceLanguageSettings.locale(this),()->{page.dialog.dismiss();VoiceLanguageSettings.show(this,()->notice("Voice language saved"));});
+        common.addMemory(page);
+        page.heading("Intelligence");
+        page.row("activity","Native runtime","Check the local kernel and device qualification",()->{page.dialog.dismiss();ModelStatusWorkspace.show(this,session.work);});
+        page.row("info","Language sources","Native dictionary attribution and licences",()->{page.dialog.dismiss();LanguageSourceCredits.show(this);});
         page.gap(12);
         LinearLayout advanced=DesignSystem.vertical(this);advanced.setVisibility(View.GONE);
         page.add(page.body,page.action("Advanced model configuration",()->advanced.setVisibility(advanced.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE)));
@@ -2065,7 +2063,7 @@ public final class AssistantActivity extends Activity {
     private void chooseImage(){
         if(!idle())return;
         try{
-            openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*","application/pdf",ControlOfficeSourceProjection.PPTX}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
+            openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*","application/pdf",ControlOfficeSourceProjection.PPTX,ControlOfficeSourceProjection.DOCX}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
                 .addCategory(Intent.CATEGORY_OPENABLE));
         }catch(Exception unavailable){notice("Image picker unavailable.");}
     }
@@ -2640,7 +2638,7 @@ public final class AssistantActivity extends Activity {
         if(data.getData()!=null)selected.add(data.getData());if(selected.isEmpty()){sourceIntake.cancel(attempt);return;}
         if(attempt.kind==AssistantSourceIntake.Kind.IMAGE&&selected.size()>1){
             if(selected.size()>8){sourceIntake.cancel(attempt);notice("Select a smaller set for this on-device comparison, then add another set if needed.");return;}
-            for(android.net.Uri item:selected){String mime=getContentResolver().getType(item);if(mime==null||!(mime.startsWith("image/")||mime.startsWith("video/")||"application/pdf".equals(mime))||!hasSourceDocumentGrant(item)){sourceIntake.cancel(attempt);notice("Select readable images, recordings or PDFs for the same source comparison. Open a PowerPoint presentation separately for its original embedded picture analysis.");return;}}
+            for(android.net.Uri item:selected){String mime=getContentResolver().getType(item);if(mime==null||!(mime.startsWith("image/")||mime.startsWith("video/")||"application/pdf".equals(mime)||ControlOfficeSourceProjection.visualSupports(mime))||!hasSourceDocumentGrant(item)){sourceIntake.cancel(attempt);notice("Select readable images, recordings, PDF, Word or PowerPoint originals for the same source comparison.");return;}}
             if(!sourceIntake.enterReview(attempt,session.conversation,alive&&!session.busy())){notice("Source selection expired. Nothing was sent.");return;}
             reviewMultipleVisualSources(attempt,java.util.List.copyOf(selected));return;
         }
@@ -2650,7 +2648,7 @@ public final class AssistantActivity extends Activity {
             notice("Source not opened. The original conversation or document grant changed.");return;
         }
         switch(attempt.kind){
-            case IMAGE: String mime=getContentResolver().getType(uri);if(mime!=null&&mime.startsWith("video/"))reviewRecordingSource(attempt,uri);else if("application/pdf".equals(mime)||ControlOfficeSourceProjection.PPTX.equals(mime))reviewVisualPdfSource(attempt,uri);else reviewImageSource(attempt,uri);break;
+            case IMAGE: String mime=getContentResolver().getType(uri);if(mime!=null&&mime.startsWith("video/"))reviewRecordingSource(attempt,uri);else if("application/pdf".equals(mime)||ControlOfficeSourceProjection.visualSupports(mime))reviewVisualPdfSource(attempt,uri);else reviewImageSource(attempt,uri);break;
             case PDF: reviewPdfSource(attempt,uri);break;
             case TEXT: reviewProjectTextSource(attempt,uri);break;
         }
@@ -2680,7 +2678,7 @@ public final class AssistantActivity extends Activity {
         EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
         if(question.length()==0)question.setText("Compare these selected original sources and explain their important visual, textual and temporal relationships.");
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label("Analyze "+images.size()+" explicitly selected original images, recordings or PDFs using the same local intelligence. Each source is measured independently before comparison. Only these selected files are authorized; original media is not retained. Bounded source coverage and unresolved sources are reported.",14,DesignSystem.MUTED,false));fields.addView(question);
+        fields.addView(label("Analyze "+images.size()+" explicitly selected original images, recordings, PDFs or Office documents using the same local intelligence. Each source is measured independently before comparison. Only these selected files are authorized; original media is not retained. Bounded source coverage and unresolved sources are reported.",14,DesignSystem.MUTED,false));fields.addView(question);
         AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about selected visual sources").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
         review.setOnDismissListener(d->sourceIntake.cancel(attempt));
         review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -2693,12 +2691,12 @@ public final class AssistantActivity extends Activity {
         }));review.show();
     }
     private void reviewVisualPdfSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
-        boolean office=ControlOfficeSourceProjection.PPTX.equals(getContentResolver().getType(uri));
+        String mime=getContentResolver().getType(uri);boolean office=ControlOfficeSourceProjection.visualSupports(mime),docx=ControlOfficeSourceProjection.DOCX.equals(mime);
         EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
         if(question.length()==0)question.setText("What do the important figures, text and visual relationships in this document mean?");
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label(office?"Control reads the selected PowerPoint’s actual ordered slide element composition, declared shape transforms and internal raster pictures. Ask about a slide or figure to focus analysis. Exact picture relationships are preserved; full-slide rendering, animation and unsupported media are not established. Only this selected file is used; history can retain derived answer/evidence, not the original archive.":"Control renders relevant pages in the local isolated PDF worker and analyzes their actual grayscale visuals and original text geometry when available. Ask about a figure or page to focus the analysis. Only this selected file is used; history can retain derived answer/evidence, not the original PDF.",14,DesignSystem.MUTED,false));fields.addView(question);
-        AlertDialog review=new AlertDialog.Builder(this).setTitle(office?"Ask about the selected PowerPoint":"Ask about the selected PDF").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
+        fields.addView(label(docx?"Control reads the selected Word document’s actual main-body text and internal embedded pictures, with exact original XML drawing and paragraph identities. It does not render full pages or claim page layout, external linked images or every unsupported object. Ask about the figures and their source context.":office?"Control reads the selected PowerPoint’s actual ordered slide element composition, declared shape transforms and internal raster pictures. Ask about a slide or figure to focus analysis. Exact picture relationships are preserved; full-slide rendering, animation and unsupported media are not established. Only this selected file is used; history can retain derived answer/evidence, not the original archive.":"Control renders relevant pages in the local isolated PDF worker and analyzes their actual grayscale visuals and original text geometry when available. Ask about a figure or page to focus the analysis. Only this selected file is used; history can retain derived answer/evidence, not the original PDF.",14,DesignSystem.MUTED,false));fields.addView(question);
+        AlertDialog review=new AlertDialog.Builder(this).setTitle(docx?"Ask about the selected Word document":office?"Ask about the selected PowerPoint":"Ask about the selected PDF").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
         review.setOnDismissListener(d->sourceIntake.cancel(attempt));
         review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String prompt=question.getText().toString().strip();if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>8192){question.setError("Enter a question up to 8192 UTF-8 bytes");return;}

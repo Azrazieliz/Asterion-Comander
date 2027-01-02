@@ -666,8 +666,8 @@ final class AssistantSession {
                 }
                 boolean priorCurrent=admittedPrior!=null&&admittedValidation!=null&&admittedValidation.current();
                 if(priorCurrent){
-                    try{priorCurrent=ControlCognitionRuntime.get(app).reviewedResearchContextCurrent(project,target.id,admittedPrior);}
-                    catch(Exception unavailable){priorCurrent=false;}
+                    try{admittedValidation.verifyOriginalDocuments(request::isCancelled);priorCurrent=ControlCognitionRuntime.get(app).reviewedResearchContextCurrent(project,target.id,admittedPrior);}
+                    catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){priorCurrent=false;}
                 }
                 if((reviewedFollowup||replayLease!=null)&&!priorCurrent)throw new SecurityException("reviewed_source_revision_revoked");
                 final JSONObject retrievalContext=priorCurrent?admittedPrior:previousContext;
@@ -788,7 +788,8 @@ final class AssistantSession {
                             try{String mime=app.getContentResolver().getType(uri),kind,identity;
                                 if(mime!=null&&mime.startsWith("image/")){kind="image";ControlImageMeasurements.Result observed=collectReviewedImage(app,uri,admittedPrompt,request,attachment,evidence,inSessionVisualMemory,producedVisualMemory);if(observed==null){unresolved.add(selectedName+": identical decoded source already present");continue;}identity=attachment.sources().getJSONObject(0).getString("sourceRoot");}
                                 else if(mime!=null&&mime.startsWith("video/")){kind="recording";JSONObject result=ControlVideoRecordingEvidence.analyze(app,uri,admittedPrompt,request::isCancelled);identity=result.getString("originalEncodedFileSha256");attachment.recording(result);}
-                                else if("application/pdf".equals(mime)){kind="pdf";var result=ControlPdfVisualSourceEvidence.inspect(app,uri,admittedPrompt,request::isCancelled);identity=result.originalDocumentSha256();attachment.visualDocument(result);}
+                                else if("application/pdf".equals(mime)){kind="pdf";var result=ControlPdfVisualSourceEvidence.inspect(app,uri,admittedPrompt,request::isCancelled);identity=result.originalDocumentSha256();attachment.visualDocument(result,uri);}
+                                else if(ControlOfficeSourceProjection.visualSupports(mime)){kind=ControlOfficeSourceProjection.DOCX.equals(mime)?"docx":"pptx";var result=ControlOfficeVisualSourceEvidence.inspect(app,uri,admittedPrompt,request::isCancelled);identity=result.originalSha256();attachment.visualOfficeDocument(result,uri);}
                                 else{unresolved.add(selectedName+": unsupported original source type");continue;}
                                 if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){unresolved.add(selectedName+": original read grant changed before source admission");continue;}
                                 if(evidence.mergeIndependentVisualAttachment(attachment,kind,identity,uri)){summaries.add("Original selected "+kind+" source "+(i+1)+": "+attachment.imageSummary());pins.add("Source "+(i+1)+" ("+kind+"): "+attachment.imageEvidence());admittedImageUris.add(uri);inSessionVisualMemory.addAll(producedVisualMemory);}
@@ -800,15 +801,19 @@ final class AssistantSession {
                         inSessionVisualMemory.clear();
                         evidence.selectedImageComparisonSummary(multipleImages.size(),summaries,pins,unresolved);
                     }else if(image!=null&&visualPdf){
-                        if(ControlOfficeSourceProjection.PPTX.equals(app.getContentResolver().getType(image)))evidence.visualOfficeDocument(ControlOfficeVisualSourceEvidence.inspect(app,image,admittedPrompt,request::isCancelled),image);
-                        else evidence.visualDocument(ControlPdfVisualSourceEvidence.inspect(app,image,admittedPrompt,request::isCancelled));
+                        if(ControlOfficeSourceProjection.visualSupports(app.getContentResolver().getType(image)))evidence.visualOfficeDocument(ControlOfficeVisualSourceEvidence.inspect(app,image,admittedPrompt,request::isCancelled),image);
+                        else evidence.visualDocument(ControlPdfVisualSourceEvidence.inspect(app,image,admittedPrompt,request::isCancelled),image);
                     }else if(image!=null&&recording){
                         JSONObject temporal=ControlVideoRecordingEvidence.analyze(app,image,admittedPrompt,request::isCancelled);
-                        evidence.recording(temporal);
+                        evidence.recording(temporal);evidence.retainVisualGrant(image);
                     }else if(image!=null){
                         measurement=collectReviewedImage(app,image,admittedPrompt,request,evidence,null,null,null);
+                        // Camera captures are intentionally retired after the selected turn; their
+                        // existing frozen volatile observation is not a reopenable picker grant.
+                        if(!ControlCameraCaptureProvider.sealedReady(app,image))evidence.retainVisualGrant(image);
                     }
                     evidence.requireCurrent();
+                    evidence.validation().verifyOriginalDocuments(request::isCancelled);
                     JSONObject computation=new JSONObject().put("operation",ControlNativeCognition.OPERATION)
                         .put("text",admittedPrompt.strip()).put("objectiveId",invocation)
                         .put("language","auto")
@@ -857,6 +862,7 @@ final class AssistantSession {
                         }catch(InterruptedException stopped){throw stopped;}
                         catch(Exception unavailable){gapCoverage="unavailable";/* Preserve original exact result; no source or success fabricated. */}
                     }
+                    evidence.validation().verifyOriginalDocuments(request::isCancelled);
                     final java.util.List<ControlAssistantMemory.ProjectPassage> admittedPassages=java.util.List.copyOf(combinedPassages);
                     final boolean localGapExpanded=expandedLocal;
                     final String localGapCoverage=gapCoverage;

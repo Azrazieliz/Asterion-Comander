@@ -38,7 +38,7 @@ import java.util.function.BooleanSupplier;
  * content execution, or unrequested camera/network access is added.
  */
 final class ControlPdfVisualSourceEvidence {
-    record Result(ControlSourceVisualObjectiveEvidence.Result evidence,String originalDocumentSha256,int renderedPages,int totalPages,boolean originalTextLayerAvailable,int originalRenderedPagePixelOcrCandidates,int retainedOriginalDocumentTextPages){}
+    record Result(ControlSourceVisualObjectiveEvidence.Result evidence,String originalDocumentSha256,int renderedPages,int totalPages,boolean originalTextLayerAvailable,int originalRenderedPagePixelOcrCandidates,int retainedOriginalDocumentTextPages,long originalEncodedBytes){}
     private ControlPdfVisualSourceEvidence(){}
     private static void permit(Context app,Uri uri,BooleanSupplier stop)throws Exception{
         if(stop.getAsBoolean()||Thread.currentThread().isInterrupted())throw new InterruptedException("pdf_visual_cancelled");
@@ -92,7 +92,7 @@ final class ControlPdfVisualSourceEvidence {
                         int used=0;while(used<expected){permit(app,uri,stop);int n=read.read(data,used,expected-used);if(n<=0)throw new SecurityException("pdf_visual_projection_truncated");used+=n;}if(read.read()!=-1||!expectedPin.equals(digest(data)))throw new SecurityException("pdf_visual_projection_changed");
                     }
                     JSONObject extraction;try{extraction=new JSONObject(new String(data,StandardCharsets.UTF_8));}finally{Arrays.fill(data,(byte)0);}
-                    return nativeInterpretation(extraction,original,prompt,app,uri,stop);
+                    return nativeInterpretation(extraction,original,prompt,app,uri,stop,size);
                 }finally{app.unbindService(connection);}
             }
         }finally{if(inputFile.exists())inputFile.delete();if(outputFile!=null&&outputFile.exists())outputFile.delete();}
@@ -143,7 +143,7 @@ final class ControlPdfVisualSourceEvidence {
             .put("kind","document").put("label","Selected PDF original text layer (bounded exact source passages)").put("text",body));
         return admitted;
     }
-    private static Result nativeInterpretation(JSONObject extraction,String original,String objective,Context app,Uri uri,BooleanSupplier stop)throws Exception{
+    private static Result nativeInterpretation(JSONObject extraction,String original,String objective,Context app,Uri uri,BooleanSupplier stop,long originalEncodedBytes)throws Exception{
         if(!"asterion.control.android-original-selected-pdf-visual-projection/1".equals(extraction.optString("schema"))||!Boolean.FALSE.equals(extraction.opt("pdfSourceRetentionAuthorized"))||!Boolean.FALSE.equals(extraction.opt("allOriginalPageVisualContentEstablished")))throw new SecurityException("pdf_visual_projection_authority");
         JSONObject document=extraction.getJSONObject("document");JSONArray pages=document.getJSONArray("pages");int total=document.getInt("pageCount");
         if(!original.equals(document.getString("documentSha256"))||!"original-pdf-render-and-text-layer-v1".equals(document.optString("format"))||pages.length()<1||pages.length()>total||extraction.getInt("actualRenderedPageCount")!=pages.length())throw new SecurityException("pdf_visual_original_document_scope");
@@ -172,6 +172,6 @@ final class ControlPdfVisualSourceEvidence {
         if(sources.isEmpty())throw new IllegalStateException("pdf_visual_no_native_source_evidence");JSONObject synthesis=nativeResult.optJSONObject("provisionalSharedNativeSourceInterpretation");
         String summary=synthesis!=null&&sources.size()==candidates.length()?synthesis.optString("answerText",""):"";
         int pixelOcr=scannedPageOcr(pages,original,List.copyOf(sources),sources,objective,app,uri,stop);int textPages=originalPdfTextSource(extraction,pages,original,sources);permit(app,uri,stop);
-        return new Result(new ControlSourceVisualObjectiveEvidence.Result(List.copyOf(sources),summary),original,pages.length(),total,extraction.optBoolean("originalTextLayerAvailableOnPlatform"),pixelOcr,textPages);
+        return new Result(new ControlSourceVisualObjectiveEvidence.Result(List.copyOf(sources),summary),original,pages.length(),total,extraction.optBoolean("originalTextLayerAvailableOnPlatform"),pixelOcr,textPages,originalEncodedBytes);
     }
 }
