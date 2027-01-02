@@ -189,6 +189,15 @@ def scenario(tmp_path_factory):
 
     temp = tmp_path_factory.mktemp("nexus-read")
     doubles = {**DOUBLES, **BOUNDARY}
+    # New room presentation borrows the same already-admitted picker pixels.
+    # Its unrelated panel rendering is not part of this host read fixture.
+    doubles["com/asterion/control/ElysiumRoomPanel.java"] = """package com.asterion.control;
+final class ElysiumRoomPanel {
+    record Resident(ElysiumCharacter.Selected selected,android.graphics.Bitmap pixels){}
+}"""
+    doubles["android/graphics/Bitmap.java"] = doubles["android/graphics/Bitmap.java"].replace(
+        "public boolean recycled;", "public boolean recycled; public boolean isRecycled(){return recycled;}"
+    )
     doubles["android/app/Activity.java"] = doubles["android/app/Activity.java"].replace(
         "class Activity {", "class Activity extends android.content.Context {"
     ).replace("    public final ContentResolver resolver=new ContentResolver();", "")

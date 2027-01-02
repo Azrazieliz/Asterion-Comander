@@ -64,16 +64,29 @@ public final class NexusPreferenceRecoveryHost {
         String pin=AppBridge.approvedExternalIdentity(c,PKG);
         JSONObject first=proposal(c,"fixture-disconnect-before");receiver.interruptBefore=true;
         check("outcome_unknown".equals(AppBridge.resumeReviewedPreference(c,first,pin).opt("status"))&&receiver.applied==0,"First unknown admission manufactured effect");
-        check("completed".equals(AppBridge.resumeReviewedPreference(c,first,pin).opt("status"))&&receiver.applied==1&&receiver.exactStatus==1,"Exact absent receiver did not recover");
+        check(AppBridge.hasReviewedPreferenceJournal(c,first.getString("request_id"))&&
+            AppBridge.reviewedPreferenceJournalCurrent(c,first.getString("request_id")),"Uncertain request journal was not durably admitted");
+        // Fresh Context sharing only the retained preferences and externally owned
+        // receiver: exercise the durable journal, not an in-memory proposal cache.
+        Context reopened=new Context(){
+            @Override public android.content.SharedPreferences getSharedPreferences(String name,int mode){return p;}
+        };
+        reopened.resolver=receiver;
+        check("completed".equals(AppBridge.resumeReviewedPreference(reopened,first,pin).opt("status"))&&receiver.applied==1&&receiver.exactStatus==1,"Exact absent receiver did not recover after context recreation");
         int calls=receiver.calls;check("completed".equals(AppBridge.resumeReviewedPreference(c,first,pin).opt("status"))&&receiver.calls==calls,"Settled request replayed");
         JSONObject lost=proposal(c,"fixture-disconnect-after");receiver.interruptAfter=true;
         check("outcome_unknown".equals(AppBridge.resumeReviewedPreference(c,lost,pin).opt("status"))&&receiver.applied==2,"Lost receipt fixture not executed");
         calls=receiver.calls;check("completed".equals(AppBridge.resumeReviewedPreference(c,lost,pin).opt("status"))&&receiver.calls==calls&&receiver.applied==2,"Receiver-admitted answer replayed");
         JSONObject unresolved=proposal(c,"fixture-unproven-absence");receiver.interruptBefore=true;AppBridge.resumeReviewedPreference(c,unresolved,pin);
+        calls=receiver.calls;
+        JSONObject modified=new JSONObject(unresolved.toString());
+        modified.getJSONObject("payload").put("score",1);
+        try{AppBridge.resumeReviewedPreference(reopened,modified,pin);throw new AssertionError("Altered reviewed payload allowed");}catch(SecurityException expected){}
+        check(receiver.calls==calls,"Altered reviewed payload replayed");
         receiver.unresolved=true;calls=receiver.calls;AppBridge.resumeReviewedPreference(c,unresolved,pin);check(receiver.calls==calls,"Uncertain status granted replay");receiver.unresolved=false;
         receiver.wrongProof=true;try{AppBridge.resumeReviewedPreference(c,unresolved,pin);throw new AssertionError("Wrong digest allowed");}catch(SecurityException expected){}check(receiver.calls==calls,"Wrong digest replayed");receiver.wrongProof=false;
         receiver.collision=true;check("request_id_collision".equals(AppBridge.resumeReviewedPreference(c,unresolved,pin).opt("status"))&&receiver.calls==calls,"Collision did not stop exact retry");receiver.collision=false;
-        p.edit().putString("approval_epoch:"+PKG,"revoked-and-reapproved").commit();try{AppBridge.resumeReviewedPreference(c,unresolved,pin);throw new AssertionError("Obsolete approval replayed");}catch(SecurityException expected){}check(receiver.calls==calls,"Revoked owner approval dispatched");
+        p.edit().putString("approval_epoch:"+PKG,"revoked-and-reapproved").commit();check(!AppBridge.reviewedPreferenceJournalCurrent(reopened,unresolved.getString("request_id")),"Revoked journal still current");try{AppBridge.resumeReviewedPreference(c,unresolved,pin);throw new AssertionError("Obsolete approval replayed");}catch(SecurityException expected){}check(receiver.calls==calls,"Revoked owner approval dispatched");
         System.out.println("Actual AppBridge exact preference recovery: absence, committed receipt, uncertain status, wrong digest, collision, revocation passed");System.exit(0);
     }
 }

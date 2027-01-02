@@ -41,7 +41,11 @@ public final class NexusOperationalClientHost{
   }
   // Host contract only: a controlled immutable-query receiver proves selected
   // record transport, revalidation, and no ambient compute; not native competence.
-  byte[] packageBytes="exact controlled package bytes".getBytes(StandardCharsets.UTF_8);String packageSha=NexusLibraryProtocol.hash(packageBytes),ns="87654321-4321-4321-8321-cba987654321";
+  // This opaque receiver fixture tests byte custody only. Match the
+  // actual provider's minimum 200-byte native portable extent; do not
+  // represent it as a valid native package or relax the pin check.
+  byte[] packageBytes=new byte[300];byte[] marker="exact controlled package bytes".getBytes(StandardCharsets.UTF_8);
+  System.arraycopy(marker,0,packageBytes,0,marker.length);String packageSha=NexusLibraryProtocol.hash(packageBytes),ns="87654321-4321-4321-8321-cba987654321";
   r.content=packageBytes;r.receipt=NexusOperationalProtocolHost.catalog(NexusOperationalProtocolHost.item(D,C,"native.K02","application/x-asterion",packageBytes.length,packageSha));
   JSONObject row=new JSONObject().put("id","concept-A").put("type","concept").put("payload",new JSONObject().put("statement","A prism disperses light."));
   JSONObject other=new JSONObject().put("id","concept-B").put("type","concept").put("payload",new JSONObject().put("statement","Unselected record."));

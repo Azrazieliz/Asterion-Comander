@@ -14,6 +14,10 @@ public final class NexusOperationalProtocolHost{
    require(NexusOperationalLibraryProtocol.inventory(catalog(revision),NexusOperationalLibraryProtocol.REQUEST_NATIVE).get(A).type.equals("native."+profile));
    denied(()->NexusOperationalLibraryProtocol.inventory(catalog(revision),NexusLibraryProtocol.READ));
   }
+  // The actual portable-revision provider publishes only exact native
+  // extents >=200 bytes; ordinary source text has its separate lower bound.
+  denied(()->NexusOperationalLibraryProtocol.inventory(catalog(item(A,B,"native.K02","application/x-asterion",199,C)),NexusOperationalLibraryProtocol.REQUEST_NATIVE));
+  require(NexusOperationalLibraryProtocol.inventory(catalog(item(A,B,"native.K02","application/x-asterion",200,C)),NexusOperationalLibraryProtocol.REQUEST_NATIVE).get(A).bytes==200);
   denied(()->NexusOperationalLibraryProtocol.inventory(catalog(item(A,B,"native.K07","application/x-asterion",300,C)),NexusOperationalLibraryProtocol.REQUEST_NATIVE));
   denied(()->NexusOperationalLibraryProtocol.inventory(catalog(item(A,B,"native.E01","image/png",300,C)),NexusOperationalLibraryProtocol.REQUEST_NATIVE));
   JSONObject big=item(A,B,"library.original","video/mp4",4L*1024*1024*1024,sha);
