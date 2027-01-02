@@ -38,7 +38,7 @@ final class BrowserCosmeticFilters {
         }
         return true;
     }
-    private static boolean scopeValid(String scope){
+    static boolean scopeValid(String scope){
         if(!scope.endsWith(".*"))return domainValid(scope);
         if(scope.length()>MAX_DOMAIN_CHARS)return false;
         String name=scope.substring(0,scope.length()-2);

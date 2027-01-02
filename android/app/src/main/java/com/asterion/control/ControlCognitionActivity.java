@@ -61,6 +61,7 @@ public final class ControlCognitionActivity extends Activity {
     private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
     private WorkRows workRows;
     private ElysiumWorkerManifestation.Pin focusedWorker;
+    private ControlParallelBundleView.Scope focusedBundle;
     private ElysiumWorkerDiscussionPanel workerDiscussion;
     private void closeWorkerDiscussion(){ElysiumWorkerDiscussionPanel old=workerDiscussion;workerDiscussion=null;if(old!=null)old.close();}
     private long workerMinimumEpoch;
@@ -68,6 +69,7 @@ public final class ControlCognitionActivity extends Activity {
         String token=incoming.getStringExtra(ElysiumWorkerManifestation.EXTRA);if(token==null)return;incoming.removeExtra(ElysiumWorkerManifestation.EXTRA);
         closeWorkerDiscussion();focusedWorker=ElysiumWorkerManifestation.claim(token);
         if(focusedWorker==null){showNotice("The selected Work manifestation review expired.");return;}
+        focusedBundle=null;
         workerMinimumEpoch=refreshEpoch.incrementAndGet();select("Work");
     }
     private boolean workerReviewScope(ElysiumWorkerManifestation.Pin pin){
@@ -83,6 +85,7 @@ public final class ControlCognitionActivity extends Activity {
         String id=incoming.getStringExtra(ElysiumInitiativeHandoff.EXTRA);if(id==null)return;incoming.removeExtra(ElysiumInitiativeHandoff.EXTRA);
         retireInitiativeHandoff();initiativeHandoff=ElysiumInitiativeHandoff.claim(id);
         if(initiativeHandoff==null){showNotice("The original Elysium Work review expired. Select its current suggestion again.");return;}
+        focusedBundle=null;
         initiativeHandoffMinimumEpoch=refreshEpoch.incrementAndGet();select("Work");
     }
     private void deliverInitiativeHandoff(JSONObject fresh,long readEpoch,boolean searchOnly){
@@ -157,6 +160,7 @@ public final class ControlCognitionActivity extends Activity {
             tab=saved.getString("tab","Work");memoryProject=saved.getString("memoryProject","*");
             try{workFilter=WorkRows.Filter.valueOf(saved.getString("workFilter","ALL"));}catch(IllegalArgumentException obsolete){workFilter=WorkRows.Filter.ALL;}
             memoryInput=new MemoryInput(saved.getString("query",""),saved.getString("memoryDraft",null));
+            if("Work".equals(tab))focusedBundle=ControlParallelBundleView.Scope.of(saved.getString("workBundleProject"),saved.getString("workBundleDigest"));
         }
         DesignSystem.configure(this);getWindow().setStatusBarColor(DesignSystem.BG);getWindow().setNavigationBarColor(DesignSystem.BG);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -260,6 +264,7 @@ public final class ControlCognitionActivity extends Activity {
         out.putInt("nextSourcePicker",nextImportRequest);
         out.putString("tab",tab);out.putString("query",memoryInput.submitted());out.putString("memoryProject",memoryProject);
         out.putString("workFilter",workFilter.name());
+        if(focusedBundle!=null){out.putString("workBundleProject",focusedBundle.project());out.putString("workBundleDigest",focusedBundle.digest());}
         if(!memoryInput.draft().equals(memoryInput.submitted()))out.putString("memoryDraft",memoryInput.draft());
         super.onSaveInstanceState(out);
     }
@@ -298,7 +303,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void rememberMemoryDraft(){if(memoryQuery!=null)memoryInput=memoryInput.edit(memoryQuery.getText());}
     private void select(String selection){
-        if(!"Work".equals(selection)){retireInitiativeHandoff();closeWorkerDiscussion();focusedWorker=null;}
+        if(!"Work".equals(selection)){retireInitiativeHandoff();closeWorkerDiscussion();focusedWorker=null;focusedBundle=null;}
         // A delayed Work submission can navigate during a Character edit.
         // Retire that unconfirmed action synchronously, not the selected view.
         if(characterTransform!=null&&!"Presence".equals(selection)){
@@ -754,6 +759,7 @@ public final class ControlCognitionActivity extends Activity {
             if(selectedIndex<0){card(card("The selected invocation is no longer available.",null));body.addView(button("Back to all Work",()->{closeWorkerDiscussion();focusedWorker=null;renderBody();}));return;}
             else{body.addView(button("Back to all Work",()->{closeWorkerDiscussion();focusedWorker=null;renderBody();}));renderFocusedWorker(selectedIndex,tasks.optJSONObject(selectedIndex));return;}
         }
+        if(focusedBundle!=null){renderReviewedBundle(tasks,focusedBundle);return;}
         if(tasks.length()==0){LinearLayout empty=card("No ongoing work","Start a task in Chat. Its progress and results will appear here.");card(empty);return;}
         if(rows.links.limited)body.addView(text("Partial dependency map. Open Evidence for each task’s recorded inputs.",13,DesignSystem.WARNING,false));
         WorkRows.Filter filter=workFilter;
@@ -776,6 +782,23 @@ public final class ControlCognitionActivity extends Activity {
             tasksVisible=rows.nextLimit(filter,shown);
             renderBody();
         }));
+    }
+    private void openReviewedBundle(String project,String digest){
+        ControlParallelBundleView.Scope selected=ControlParallelBundleView.Scope.of(project,digest);
+        if(!alive||!started||selected==null)return;
+        retireInitiativeHandoff();closeWorkerDiscussion();focusedWorker=null;focusedBundle=selected;
+        select("Work");refresh();
+    }
+    private void renderReviewedBundle(JSONArray tasks,ControlParallelBundleView.Scope selected){
+        body.addView(button("Back to all Work",()->{if(focusedBundle==selected){focusedBundle=null;renderBody();}}));gap(body,8);
+        ControlParallelBundleView.View observed=ControlParallelBundleView.project(tasks,selected);
+        if(observed==null){card(card("Reviewed bundle unavailable","No unique current retained lane group matches this original project and bundle. No task controls were opened."));return;}
+        LinearLayout summary=card(observed.objective(),"Original project · "+selected.project());
+        summary.addView(text(observed.rows().size()+" retained lanes · "+observed.active()+" actual active workers · "+observed.settled()+" currently settled or blocked",14,DesignSystem.TEXT,true));
+        if(observed.actualOverlap())summary.addView(text("Actual simultaneous workers with distinct source scopes are currently observed.",12,DesignSystem.MUTED,false));
+        else if(observed.retainedOverlap())summary.addView(text("Earlier overlapping worker invocation evidence is retained; not a claim about current activity.",12,DesignSystem.MUTED,false));
+        summary.addView(text("Only admitted, retained lanes are listed. Completion of a lane is not completion of the original objective. Open each original result or use its individual controls.",12,DesignSystem.MUTED,false));card(summary);
+        for(int index:observed.rows())renderTask(index,tasks.optJSONObject(index));
     }
     private void renderFocusedWorker(int index,JSONObject task){
         ElysiumWorkerManifestation.Pin pin=focusedWorker;WorkRows observed=workRows;
@@ -904,6 +927,10 @@ public final class ControlCognitionActivity extends Activity {
         JSONObject request=task.optJSONObject("request");String operation=task.optString("operation",request==null?"":request.optString("operation",request.optString("op")));
         String language=ControlLanguageWorkPreview.label(operation);
         TextView type=text(language==null?operationLabel(operation):language,12,DesignSystem.MUTED,false);type.setPadding(dp(10),0,0,0);row.addView(type,new LinearLayout.LayoutParams(0,-2,1));gap(c,10);c.addView(row);
+        if(focusedBundle!=null&&focusedBundle.equals(ControlParallelBundleView.scope(task))){
+            String lane=request.optString("parallelLaneId"),capability=request.optString("parallelCapability");
+            gap(c,6);c.addView(text(lane+" · "+capability+" · "+task.optLong("attempts")+" actual attempts",12,DesignSystem.MUTED,false));
+        }
         TaskControls controls=TaskControls.from(task);
         String problem=controls.note(task);
         if(!problem.isBlank()){gap(c,10);c.addView(text(problem,14,DesignSystem.WARNING,false));}
@@ -934,13 +961,25 @@ public final class ControlCognitionActivity extends Activity {
         if(controls.cancel())actions.primary("Cancel",()->new AlertDialog.Builder(this).setTitle("Cancel this task?").setMessage("Completed evidence is retained. The task receives a cancellation request and releases its working resources when it reaches a safe checkpoint.")
             .setNegativeButton("Keep working",null).setPositiveButton("Cancel task",(d,w)->taskAction(id,reviewedCreated,reviewedOperation,"cancel")).show());
         dependencyAction(actions,task);
-        if(request!=null&&request.optString("conversation_id","").matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))
-            actions.primary("Continue in shared conversation",()->{
+        ControlParallelBundleView.Scope bundle=ControlParallelBundleView.scope(task);
+        if(bundle!=null&&!bundle.equals(focusedBundle))addAction(actions,"Open all lanes of this objective",()->openReviewedBundle(bundle.project(),bundle.digest()));
+        if(request!=null&&request.optString("conversation_id","").matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")){
+            String resultPin="";
+            try{
+                JSONObject choice=ControlWorkEvidence.selection(task,request.optString("project",""),request.getString("conversation_id"));
+                if(choice!=null)resultPin=choice.getString("resultDigest");
+            }catch(Exception unavailable){/* Unreviewable Work can still reopen its original conversation. */}
+            String exactPin=resultPin;
+            actions.primary(exactPin.isEmpty()?"Open shared conversation":"Discuss result in Chat",()->{
                 if(!alive||!started||snapshot!=workRows)return;
-                perform(()->{runtime.workConversationScope(id);return new JSONObject();},r->{
-                    if(alive&&started&&snapshot==workRows)startActivity(new Intent(this,AssistantActivity.class).putExtra("shared_work_task",id));
+                perform(()->{if(exactPin.isEmpty())runtime.workConversationScope(id);else runtime.reviewedSharedWorkResult(id,exactPin);return new JSONObject();},r->{
+                    if(alive&&started&&"Work".equals(tab)&&(snapshot==workRows||!exactPin.isEmpty())){Intent handoff=new Intent(this,AssistantActivity.class).putExtra("shared_work_task",id);
+                        if(!exactPin.isEmpty())handoff.putExtra(AssistantActivity.SHARED_WORK_RESULT,exactPin);
+                        startActivity(handoff);
+                    }
                 });
             });
+        }
         if(result instanceof JSONObject goalResult&&!task.optBoolean("workerActive",false)&&!task.has("reviewedGoalContinuationChild")&&
             ("completed".equals(status)||"blocked".equals(status))&&ControlReviewedGoalOutcome.classify(goalResult)==ControlReviewedGoalOutcome.State.UNESTABLISHED)
             addAction(actions,"Try another repository",()->{
@@ -2305,7 +2344,7 @@ public final class ControlCognitionActivity extends Activity {
     private ControlParallelObjectivePanel parallelObjectivePanel;
     private void parallelObjective(){
         chooseWorkProject("Parallel scoped objectives",project->{
-            if(parallelObjectivePanel==null)parallelObjectivePanel=new ControlParallelObjectivePanel(this,reads,()->alive&&started,this::showNotice,runtime);
+            if(parallelObjectivePanel==null)parallelObjectivePanel=new ControlParallelObjectivePanel(this,reads,()->alive&&started,this::showNotice,runtime,this::openReviewedBundle);
             parallelObjectivePanel.open(project);
         });
     }
@@ -3581,6 +3620,8 @@ public final class ControlCognitionActivity extends Activity {
         if(sheet!=null&&value instanceof JSONObject alternative&&hasUnselectedGeneratedPortfolio(alternative))
             row.primary("Review generated source alternatives",()->chooseGeneratedPortfolio(alternative,sheet));
         if(sheet!=null&&value instanceof JSONObject visual&&nativeVisualPreviewCandidate(visual)!=null)addAction(row,"Open native visual locally…",()->previewWorkVisual(visual,sheet));
+        if(sheet!=null&&value instanceof JSONObject office&&generatedOfficeReviewAvailable(office))
+            addAction(row,"Analyze or revise generated Office file…",()->reviewGeneratedOfficeResult(office,sheet));
         if(sheet!=null&&value instanceof JSONObject generated&&generatedSystemFiles(generated)!=null){
             row.primary("Browse generated files",()->browseGeneratedSystem(generated,sheet));
             addAction(row,"Continue from generated project source…",()->reviewGeneratedRepository(generated,sheet));
@@ -3960,6 +4001,72 @@ public final class ControlCognitionActivity extends Activity {
             if(pendingExport!=null||!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet)||!out.sha256().equals(NexusLibraryProtocol.hash(out.bytes())))throw new SecurityException("Rendered output source changed");
             staged=new PendingExport(out.bytes().clone(),owner,false,null,out.sha256());pendingExport=staged;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(out.mime()).addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(Intent.EXTRA_TITLE,out.filename()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION),EXPORT_RESULT);
         }catch(Exception unavailable){if(staged!=null&&pendingExport==staged){staged.wipePrivateCapsule();pendingExport=null;}showNotice("The actual local visual output or destination could not be admitted.");}finally{out.wipe();}
+    }
+    /** An editable Office package emitted by native source-document creation
+     * is already a Work deliverable. Reuse its exact original publication
+     * validation and the isolated revision engine, not export/re-import. */
+    private static boolean generatedOfficeReviewAvailable(JSONObject result){
+        if(result==null||!"asterion.control.interaction-result/1".equals(result.opt("schema")))return false;
+        JSONObject answers=result.optJSONObject("answers"),candidate=answers==null?null:answers.optJSONObject("candidate");
+        if(candidate==null||!"original-native-document-created".equals(answers.opt("status"))||
+            !"asterion.control.source-evidence-document/1".equals(candidate.opt("schema"))||!"native-document-created".equals(candidate.opt("state"))||
+            !Boolean.TRUE.equals(candidate.opt("actualConventionalDocumentEncoded"))||!Boolean.FALSE.equals(candidate.opt("externalEffectsAuthorized"))||
+            !Boolean.FALSE.equals(candidate.opt("publicationAuthorized")))return false;
+        JSONArray files=candidate.optJSONArray("generatedArtifacts");
+        for(int i=0;files!=null&&i<files.length();i++){JSONObject file=files.optJSONObject(i);
+            if(file!=null&&ControlOfficeSourceProjection.supports(file.optString("mime")))return true;
+        }
+        return false;
+    }
+    private void reviewGeneratedOfficeResult(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||runtime==null||!evidenceDialogs.containsValue(sheet)||pendingExport!=null||readingImport||repositoryImporting||
+            officeRevisionPanel!=null&&officeRevisionPanel.pending())return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);JSONObject task=sheet.row(state);
+            if(selected==null||task==null)return;
+            WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));JSONObject request=task.getJSONObject("request");
+            String project=request.optString("project","General"),conversation=request.optString("conversation_id",""),objective=request.optString("text","");
+            if(!owner.current(state)||!exactWorkProject(project)||objective.isBlank())throw new SecurityException("Generated Office original objective unavailable");
+            ControlCognitionRuntime currentRuntime=runtime;
+            // Durable identity rather than dialog position: Android's output
+            // picker stops Work and clears its transient snapshot and sheets.
+            java.util.function.BooleanSupplier current=()->alive&&currentRuntime==ControlCognitionRuntime.existing()&&
+                currentRuntime.generatedWorkSnapshotCurrent(owner.id(),owner.exactResultDigest(),project,conversation);
+            reads.execute(()->{
+                try{
+                    if(!current.getAsBoolean())throw new SecurityException("Original Office Work withdrawn");
+                    JSONObject reopened=currentRuntime.reviewGeneratedWorkSnapshot(owner.id(),owner.exactResultDigest(),project,conversation);
+                    JSONObject publication=AssistantNativeOfficePublication.fromResult(reopened,objective);
+                    if(publication==null)throw new SecurityException("Exact native Office publication not established");
+                    String receipt=AssistantNativeOfficePublication.receipt(publication);
+                    java.util.List<AssistantNativePublication.Choice> choices=AssistantNativeOfficePublication.choices(publication,receipt).stream()
+                        .filter(c->ControlOfficeSourceProjection.supports(c.mime())).toList();
+                    ui.post(()->{
+                        if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                        if(choices.isEmpty()){showNotice("No supported editable generated Office artifact is available. The original files remain exportable.");return;}
+                        String[] labels=choices.stream().map(c->c.filename()+" · "+c.sha256().substring(0,12)).toArray(String[]::new);
+                        track(new AlertDialog.Builder(this).setTitle("Choose the exact generated Office original")
+                            .setItems(labels,(d,which)->{
+                                if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet)||officeRevisionPanel!=null&&officeRevisionPanel.pending())return;
+                                startGeneratedOfficeRevision(publication,choices.get(which),owner,sheet,current);
+                            }).setNegativeButton("Cancel",null).create(),sheet);
+                    });
+                }catch(Exception|OutOfMemoryError unavailable){ui.post(()->{if(alive&&started)showNotice("The exact source-authored Office artifact could not be verified. No revision prepared.");});}
+            });
+        }catch(Exception unavailable){showNotice("Reopen the original generated Office Work result.");}
+    }
+    private void startGeneratedOfficeRevision(JSONObject publication,AssistantNativePublication.Choice choice,WorkOwner owner,WorkEvidence sheet,java.util.function.BooleanSupplier current){
+        try{reads.execute(()->{try{
+            if(!current.getAsBoolean()||!choice.receiptDigest().equals(AssistantNativeOfficePublication.receipt(publication)))throw new SecurityException("Original Office publication withdrawn");
+            AssistantArtifact artifact=AssistantNativeOfficePublication.selected(publication,choice);
+            if(artifact==null||!choice.mime().equals(artifact.mime)||!choice.sha256().equals(artifact.digest())||!current.getAsBoolean())throw new SecurityException("Exact generated Office bytes changed");
+            ui.post(()->{
+                if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet)||officeRevisionPanel!=null&&officeRevisionPanel.pending())return;
+                try{officeRevisionPanel().startGenerated(artifact,choice.sha256(),current);}
+                catch(Exception|OutOfMemoryError unavailable){showNotice("The exact generated Office file could not be opened for isolated revision.");}
+            });
+        }catch(Exception|OutOfMemoryError unavailable){ui.post(()->{if(alive&&started)showNotice("The original editable Office artifact changed or is unavailable.");});}});}
+        catch(java.util.concurrent.RejectedExecutionException unavailable){showNotice("Office review is unavailable.");}
     }
     private void browseGeneratedSystem(JSONObject result,WorkEvidence sheet){browseGeneratedSystem(result,sheet,null);}
     private void browseGeneratedSystem(JSONObject result,WorkEvidence sheet,String candidatePin){

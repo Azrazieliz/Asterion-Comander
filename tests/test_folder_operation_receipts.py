@@ -69,6 +69,16 @@ import android.util.AtomicFile;
 import java.io.*;
 import java.nio.file.*;
 import org.json.JSONObject;
+final class PhoneExportStore {
+    static final int MAX_EXPORTS=64;
+    static final class PreparationScope {
+        void require(Context app)throws InterruptedException{throw new AssertionError();}
+        boolean current(Context app){return false;}
+        String pin(){return "";}
+    }
+    static JSONObject prepareFile(Context c,android.net.Uri uri,String id,PreparationScope scope,FolderBundle.Progress p){throw new AssertionError();}
+    static JSONObject preparationRecord(Context c,String id,String pin){throw new AssertionError();}
+}
 final class FolderReceiptHost {
     static void run(Context context,String fault)throws Exception{
         if(fault.equals("probe")){FolderOperationProbe.run(context);return;}

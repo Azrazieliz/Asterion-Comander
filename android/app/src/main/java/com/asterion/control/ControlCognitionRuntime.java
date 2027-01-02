@@ -491,6 +491,18 @@ public final class ControlCognitionRuntime {
         }
         return result;
     }
+    /** One exact settled result, tied to the original shared conversation.
+     * This is selection evidence only, not authority to execute or publish. */
+    record SharedWorkAttachment(WorkConversationScope scope,AssistantProjectSelection.WorkRef ref){}
+    SharedWorkAttachment reviewedSharedWorkResult(String taskId,String digest)throws Exception{
+        if(!ControlTaskIdentity.valid(taskId)||!NexusLibraryProtocol.sha(digest))throw new SecurityException("work_chat_result_identity");
+        WorkConversationScope scope=workConversationScope(taskId);
+        JSONObject choice=ControlWorkEvidence.selection(tasks.task(taskId),scope.project(),scope.conversation());
+        if(choice==null||!taskId.equals(choice.opt("taskId"))||!digest.equals(choice.opt("resultDigest"))||
+            !tasks.reviewedResultCurrent(taskId,digest,scope.project(),scope.conversation())||!scope.equals(workConversationScope(taskId)))
+            throw new SecurityException("work_chat_result_changed");
+        return new SharedWorkAttachment(scope,new AssistantProjectSelection.WorkRef(taskId,choice.getString("name"),digest));
+    }
     record AutomaticWorkSource(String name,ControlWorkEvidence.Admission admission,JSONArray retainedExperienceIds){
         AutomaticWorkSource(String name,ControlWorkEvidence.Admission admission){this(name,admission,new JSONArray());}
     }
@@ -923,14 +935,14 @@ public final class ControlCognitionRuntime {
     }
     JSONArray parallelReviewedObjectiveBundles(String project)throws Exception{
         JSONArray all=tasks.snapshot().getJSONArray("tasks");java.util.LinkedHashMap<String,JSONObject> groups=new java.util.LinkedHashMap<>();
-        for(int i=0;i<all.length();i++){JSONObject task=all.getJSONObject(i),request=task.optJSONObject("request");if(request==null||!project.equals(request.opt("project"))||!Boolean.TRUE.equals(request.opt("parallelBundleOwnerAdmitted"))||!NexusLibraryProtocol.sha(request.optString("parallelBundleDigest")))continue;
+        for(int i=0;i<all.length();i++){JSONObject task=all.getJSONObject(i),request=task.optJSONObject("request");ControlParallelBundleView.Scope scope=ControlParallelBundleView.scope(task);if(scope==null||!project.equals(scope.project()))continue;
             String digest=request.getString("parallelBundleDigest"),objective=request.getString("parallelOriginalObjective");JSONObject group=groups.get(digest);if(group==null){group=new JSONObject().put("bundleDigest",digest).put("originalObjective",objective).put("laneCount",0).put("settledLaneCount",0);groups.put(digest,group);}else if(!objective.equals(group.opt("originalObjective")))throw new SecurityException("parallel_retained_bundle_objective_changed");
             group.put("laneCount",group.getInt("laneCount")+1);if(java.util.Set.of("completed","failed","cancelled","blocked").contains(task.optString("status"))&&!task.optBoolean("workerActive"))group.put("settledLaneCount",group.getInt("settledLaneCount")+1);}
         return new JSONArray(groups.values());
     }
     JSONObject parallelReviewedObjectiveProgress(String project,String bundleDigest)throws Exception{
         if(!NexusLibraryProtocol.sha(bundleDigest))throw new SecurityException("exact_parallel_bundle_identity_required");JSONArray all=tasks.snapshot().getJSONArray("tasks"),rows=new JSONArray();java.util.ArrayList<JSONObject> eligible=new java.util.ArrayList<>();
-        for(int i=0;i<all.length();i++){JSONObject task=all.getJSONObject(i),request=task.optJSONObject("request");if(request==null||!project.equals(request.opt("project"))||!bundleDigest.equals(request.opt("parallelBundleDigest")))continue;
+        for(int i=0;i<all.length();i++){JSONObject task=all.getJSONObject(i),request=task.optJSONObject("request");ControlParallelBundleView.Scope scope=ControlParallelBundleView.scope(task);if(scope==null||!project.equals(scope.project())||!bundleDigest.equals(scope.digest()))continue;
             JSONObject result=task.optJSONObject("result");JSONObject row=new JSONObject().put("taskId",task.getString("id")).put("laneId",request.getString("parallelLaneId")).put("capability",request.getString("parallelCapability")).put("sourceSnapshotDigest",request.getString("parallelSourceSnapshotDigest")).put("sourceKind",request.optString("parallelSourceKind","exact-reviewed-repository")).put("status",task.opt("status")).put("workerActive",task.optBoolean("workerActive")).put("actualAttempts",task.optLong("attempts")).put("startedAt",task.opt("startedAt")).put("completedAt",task.opt("completedAt"));
             JSONArray persisted=task.optJSONArray("actualParallelWorkerObservations");if(persisted!=null)row.put("actualParallelWorkerObservations",persisted);
             if(result!=null)row.put("actualResultSha256",ControlCognitiveTasks.requestSha256(result)).put("actualResultState",result.opt("state")).put("actualObjectiveComplete",result.opt("objectiveComplete"));rows.put(row);eligible.add(row);}
@@ -1912,6 +1924,13 @@ public final class ControlCognitionRuntime {
     ControlImportedPortableSkill.Review inspectImportedPortableSkill(String project,byte[] raw)throws Exception{return ControlImportedPortableSkill.inspect(project,raw,this::cognitiveQuantum);}
     JSONObject retainImportedPortableSkill(ControlImportedPortableSkill.Review review)throws Exception{JSONObject retained=ControlImportedPortableSkill.retain(cognition,review);changed();return retained;}
     JSONArray importedPortableSkillCandidates(String project)throws Exception{return ControlImportedPortableSkill.choices(cognition,project);}
+    JSONObject reviewImportedPortableSkillRegistryDraft(JSONObject selected)throws Exception{return ControlImportedPortableSkill.registryDraftReview(cognition,selected,ControlIntegrationServices.pairedScope(app));}
+    JSONObject createImportedPortableSkillRegistryDraft(JSONObject review,java.util.function.BooleanSupplier ownerCurrent)throws Exception{
+        String pairing=ControlIntegrationServices.pairedScope(app),raw=ControlImportedPortableSkill.exactRegistryDraftSource(cognition,review,pairing);
+        java.util.function.BooleanSupplier current=()->{try{return ownerCurrent.getAsBoolean()&&pairing.equals(ControlIntegrationServices.pairedScope(app))&&raw.equals(ControlImportedPortableSkill.exactRegistryDraftSource(cognition,review,pairing));}catch(Exception retired){return false;}};
+        JSONObject receipt=ControlIntegrationServices.preciseRetainedNativeDraft(app,review,raw,this::cognitiveQuantum,current);
+        if(!current.getAsBoolean())throw new SecurityException("Reviewed private candidate changed after registry receipt");changed();return receipt;
+    }
     JSONObject discardImportedPortableSkill(JSONObject selected)throws Exception{return forgetSource(ControlImportedPortableSkill.verifyDeletionSelection(cognition,selected));}
     String runImportedPortableSkillTrial(JSONObject selected,JSONObject inputs)throws Exception{JSONObject review=ControlImportedPortableSkill.trialReview(cognition,selected,inputs),request=ControlImportedPortableSkill.admitTrial(cognition,review);return submit(new JSONObject().put("objective","Isolated trial of imported portable native candidate: "+selected.getString("title")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.IMPORTED_PRIVATE_SKILL_TRIAL);}
     JSONArray privateMeasuredSkills(String project)throws Exception{return ControlPrivateLabSkill.choices(tasks,cognition,project);}

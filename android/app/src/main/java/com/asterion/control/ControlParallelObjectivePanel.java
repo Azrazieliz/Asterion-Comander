@@ -13,8 +13,8 @@ import java.util.function.Consumer;
  * plans distinct lanes from exact original clauses and selected immutable
  * repository snapshots. Existing encrypted Work scheduler executes them. */
 final class ControlParallelObjectivePanel{
-    private final Activity owner;private final Executor work;private final BooleanSupplier active;private final Consumer<String> notice;private final ControlCognitionRuntime runtime;
-    ControlParallelObjectivePanel(Activity owner,Executor work,BooleanSupplier active,Consumer<String> notice,ControlCognitionRuntime runtime){this.owner=owner;this.work=work;this.active=active;this.notice=notice;this.runtime=runtime;}
+    private final Activity owner;private final Executor work;private final BooleanSupplier active;private final Consumer<String> notice;private final ControlCognitionRuntime runtime;private final java.util.function.BiConsumer<String,String> openBundle;
+    ControlParallelObjectivePanel(Activity owner,Executor work,BooleanSupplier active,Consumer<String> notice,ControlCognitionRuntime runtime,java.util.function.BiConsumer<String,String> openBundle){this.owner=owner;this.work=work;this.active=active;this.notice=notice;this.runtime=runtime;this.openBundle=openBundle;}
     void open(String project){work.execute(()->{try{JSONArray bundles=runtime.parallelReviewedObjectiveBundles(project);owner.runOnUiThread(()->{
         if(!active.getAsBoolean())return;if(bundles.length()==0){selectSources(project);return;}String[] labels=new String[bundles.length()+1];labels[0]="New compound objective";for(int i=0;i<bundles.length();i++){JSONObject row=bundles.optJSONObject(i);String original=row.optString("originalObjective");labels[i+1]=original.substring(0,Math.min(90,original.length()))+" · "+row.optInt("settledLaneCount")+"/"+row.optInt("laneCount")+" settled";}
         new AlertDialog.Builder(owner).setTitle("Native parallel Work").setItems(labels,(d,w)->{if(w==0)selectSources(project);else{JSONObject row=bundles.optJSONObject(w-1);if(row!=null)progress(project,row.optString("bundleDigest"));}}).setNegativeButton("Cancel",null).show();
@@ -49,8 +49,5 @@ final class ControlParallelObjectivePanel{
             if(progress.optBoolean("actualSimultaneousWorkerActivityObserved"))text+="Simultaneous actual worker activity was observed.";
             new AlertDialog.Builder(owner).setTitle("Native Work bundle queued").setMessage(text).setNeutralButton("Actual lane progress",(d,w)->progress(project,digest)).setPositiveButton("Done",null).show();});
     }catch(Exception unavailable){owner.runOnUiThread(()->{if(active.getAsBoolean())notice.accept("The exact owner-reviewed compound Work scope changed before queueing.");});}});}
-    private void progress(String project,String digest){work.execute(()->{try{JSONObject value=runtime.parallelReviewedObjectiveProgress(project,digest);JSONArray lanes=value.getJSONArray("lanes");StringBuilder text=new StringBuilder();for(int i=0;i<lanes.length();i++){JSONObject lane=lanes.getJSONObject(i);text.append(lane.optString("laneId")).append(" · ").append(lane.optString("capability")).append("\n").append(lane.optString("status")).append(" · ").append(lane.optLong("actualAttempts")).append(" actual attempts\n\n");}
-        if(value.optBoolean("actualSimultaneousWorkerActivityObserved"))text.append("Actual overlapping worker activity observed. This is not a claim of independent intelligence qualification.");
-        owner.runOnUiThread(()->{if(active.getAsBoolean())new AlertDialog.Builder(owner).setTitle("Actual native Work lane progress").setMessage(text.toString()).setNeutralButton("Refresh",(d,w)->progress(project,digest)).setPositiveButton("Done",null).show();});
-    }catch(Exception unavailable){owner.runOnUiThread(()->{if(active.getAsBoolean())notice.accept("Exact Work lane progress is unavailable.");});}});}
+    private void progress(String project,String digest){if(active.getAsBoolean())openBundle.accept(project,digest);}
 }

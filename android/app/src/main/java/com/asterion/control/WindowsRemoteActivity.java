@@ -55,7 +55,8 @@ public final class WindowsRemoteActivity extends Activity {
   private boolean explicitReconnectRequired;
   /** Rotation keeps only the process-local owner draft, original pairing and
    * monitor selection. No input request or displayed frame is ever restored. */
-  private record ViewContinuity(String windows,String phone,Monitor monitor,String draft,long revision,boolean uncertain,int tapMode,boolean reconnectRequired){}
+  private record ViewContinuity(String windows,String phone,Monitor monitor,String draft,long revision,boolean uncertain,int tapMode,boolean reconnectRequired,DesktopViewContinuity.State view){}
+  private final DesktopViewContinuity viewContinuity=new DesktopViewContinuity();
   private final DesktopReconnectPolicy retry=new DesktopReconnectPolicy();
   private final Runnable watchdog=new Runnable(){
     public void run(){
@@ -104,6 +105,8 @@ public final class WindowsRemoteActivity extends Activity {
       sessionWindows=previous.windows();sessionPhone=previous.phone();selectedMonitor=previous.monitor();
       uncertainInput=previous.uncertain();tapMode=previous.tapMode();
       explicitReconnectRequired=previous.reconnectRequired()||!sessionWindows.equals(savedPc())||!sessionPhone.equals(savedPhone());
+      viewContinuity.restore(previous.view());
+      if(!sessionWindows.equals(savedPc())||!sessionPhone.equals(savedPhone()))viewContinuity.resetIdentity();
     }
     LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
     root.setBackgroundColor(DesignSystem.BG);root.setPadding(dp(12),dp(10),dp(12),dp(8));
@@ -143,6 +146,7 @@ public final class WindowsRemoteActivity extends Activity {
     button(keys,"Copy",()->key("hotkey","ctrl","c"));
     button(keys,"Paste",()->key("hotkey","ctrl","v"));
     button(keys,"Switch",()->key("hotkey","alt","tab"));
+    button(keys,"Keyboard…",this::showKeyboard);
     root.addView(controls,new LinearLayout.LayoutParams(-1,-2));
     LinearLayout composer=DesignSystem.card(this);
     composer.setPadding(dp(12),dp(10),dp(12),dp(10));
@@ -190,7 +194,7 @@ public final class WindowsRemoteActivity extends Activity {
   @Override public Object onRetainNonConfigurationInstance(){
     Connection connection=current;
     return new ViewContinuity(sessionWindows,sessionPhone,selectedMonitor,quickText.getText().toString(),draftRevision,
-      uncertainInput||connection!=null&&connection.pending!=null,tapMode,explicitReconnectRequired);
+      uncertainInput||connection!=null&&connection.pending!=null,tapMode,explicitReconnectRequired,viewContinuity.snapshot());
   }
   @Override protected void onResume(){
     super.onResume();visible=true;
@@ -228,7 +232,9 @@ public final class WindowsRemoteActivity extends Activity {
     if(!visible)return;
     generation++;stopCurrent();selectionRequired=false;explicitReconnectRequired=false;
     String windows=savedPc(),phone=savedPhone();
-    if(!sessionWindows.isEmpty()&&(!windows.equals(sessionWindows)||!phone.equals(sessionPhone)))selectedMonitor=null;
+    if(!sessionWindows.isEmpty()&&(!windows.equals(sessionWindows)||!phone.equals(sessionPhone))){
+      selectedMonitor=null;viewContinuity.resetIdentity();
+    }else viewContinuity.reprobe();
     sessionWindows=windows;sessionPhone=phone;retry.reset();
     maintainSession();
   }
@@ -313,7 +319,7 @@ public final class WindowsRemoteActivity extends Activity {
     Network network=activeNetwork();
     if(network==null){note("No active network.");return;}
     selectedMonitor=monitor;
-    Connection connection=new Connection(monitor,network,sessionWindows,sessionPhone);
+    Connection connection=new Connection(monitor,network,sessionWindows,sessionPhone,viewContinuity.nextAttempt());
     current=connection;note("Opening "+monitor.label()+"…");
     Thread reader=new Thread(connection::read,"asterion-native-desktop");reader.setDaemon(true);reader.start();
   }
@@ -343,7 +349,7 @@ public final class WindowsRemoteActivity extends Activity {
   }
 
   private final class Connection {
-    final Monitor monitor;final Network network;final String windows,phone;
+    final Monitor monitor;final Network network;final String windows,phone,viewAttempt;
     final AtomicReference<FrameData> latest=new AtomicReference<>();
     final AtomicBoolean rendering=new AtomicBoolean(false);
     final ExecutorService writer=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"asterion-desktop-input");t.setDaemon(true);return t;});
@@ -359,8 +365,8 @@ public final class WindowsRemoteActivity extends Activity {
     final long openedAt=SystemClock.elapsedRealtime();
     volatile long lastFrameAt=0;
     volatile double decodeScreenScale=0;
-    Connection(Monitor monitor,Network network,String windows,String phone){
-      this.monitor=monitor;this.network=network;this.windows=windows;this.phone=phone;
+    Connection(Monitor monitor,Network network,String windows,String phone,String viewAttempt){
+      this.monitor=monitor;this.network=network;this.windows=windows;this.phone=phone;this.viewAttempt=viewAttempt;
     }
     boolean valid(){
       return !closed&&visible&&current==this&&network.equals(activeNetwork())&&
@@ -373,24 +379,49 @@ public final class WindowsRemoteActivity extends Activity {
         FrameData unshown=latest.getAndSet(null);if(unshown!=null)unshown.bitmap.recycle();
       }
     }
+    private final class ContinuityUpgradeRefused extends IOException{
+      ContinuityUpgradeRefused(IOException cause){super("Desktop view continuity upgrade unavailable",cause);}
+    }
     SSLSocket dial()throws Exception{
+      boolean offer=viewContinuity.offer(viewAttempt);
+      try{return dialRoute(offer);}
+      catch(ContinuityUpgradeRefused unavailable){
+        // Compatibility with old ingress is only allowed before the initial
+        // worker request or any input. A known new relay never falls back.
+        if(!valid()||!viewContinuity.mayFallbackBeforeInitial(viewAttempt))throw unavailable;
+        SSLSocket legacy=dialRoute(false);
+        if(valid())viewContinuity.negotiated(viewAttempt,false);
+        return legacy;
+      }
+    }
+    SSLSocket dialRoute(boolean offer)throws Exception{
       CellularEndpoint endpoint=CellularEndpoint.load(WindowsRemoteActivity.this);
       IOException failure=null;
       for(InetAddress address:endpoint.addresses(network)){
         if(!valid())throw new IOException("Remote session changed");
-        Socket plain=null;
+        Socket plain=null;SSLSocket tls=null;
         try{
           plain=network.getSocketFactory().createSocket();socket=plain;
           if(!valid())throw new IOException("Remote session changed");
           plain.setTcpNoDelay(true);plain.connect(new InetSocketAddress(address,endpoint.port),4000);
-          SSLSocket tls=(SSLSocket)endpoint.factory.createSocket(plain,endpoint.host,endpoint.port,true);
+          tls=(SSLSocket)endpoint.factory.createSocket(plain,endpoint.host,endpoint.port,true);
           socket=tls;if(!valid())throw new IOException("Remote session changed");
           SSLParameters parameters=tls.getSSLParameters();parameters.setEndpointIdentificationAlgorithm("HTTPS");tls.setSSLParameters(parameters);
           tls.setSoTimeout(6000);tls.startHandshake();
-          PhoneDirectMcp.handshake(tls,phone,endpoint.authority(),"/phone/desktop");
+          if(!valid())throw new IOException("Remote session changed");
+          if(offer){
+            boolean supported;
+            try{supported=PhoneDirectMcp.handshakeDesktop(tls,phone,endpoint.authority(),viewAttempt);}
+            catch(IOException refused){throw new ContinuityUpgradeRefused(refused);}
+            if(!valid())throw new IOException("Remote session changed");
+            viewContinuity.negotiated(viewAttempt,supported);
+          }else PhoneDirectMcp.handshake(tls,phone,endpoint.authority(),"/phone/desktop");
           return tls;
         }catch(IOException error){
-          failure=error;if(plain!=null)try{plain.close();}catch(IOException ignored){}
+          failure=error;
+          if(tls!=null)try{tls.close();}catch(IOException ignored){}
+          if(plain!=null)try{plain.close();}catch(IOException ignored){}
+          if(error instanceof ContinuityUpgradeRefused)throw error;
         }
       }
       throw failure==null?new IOException("No owner endpoint route"):failure;
@@ -637,6 +668,54 @@ public final class WindowsRemoteActivity extends Activity {
       JSONArray keys=new JSONArray();for(String value:values)keys.put(value);
       action(new JSONObject().put("action",mode).put("keys",keys));
     }catch(Exception ignored){}
+  }
+  private void showKeyboard(){
+    final Connection original=current;
+    if(!fresh()||original==null||original.pending!=null){
+      note("Wait for a current screen and confirmed previous input.");return;
+    }
+    LinearLayout panel=DesignSystem.vertical(this);panel.setPadding(dp(18),dp(10),dp(18),dp(10));
+    panel.addView(label("Select modifiers and the physical Windows key. Literal text and symbols use Quick Input.",13,DesignSystem.MUTED));
+    LinearLayout toggles=row();
+    android.widget.CheckBox[] modifiers=new android.widget.CheckBox[DesktopKeyChord.MODIFIERS.size()];
+    for(int i=0;i<modifiers.length;i++){
+      android.widget.CheckBox check=new android.widget.CheckBox(this);check.setText(DesktopKeyChord.LABELS.get(i));check.setTextColor(DesignSystem.TEXT);
+      modifiers[i]=check;toggles.addView(check,new LinearLayout.LayoutParams(0,-2,1));
+    }
+    panel.addView(toggles);
+    Spinner choose=new Spinner(this);
+    java.util.List<String> labels=new ArrayList<>();
+    for(String key:DesktopKeyChord.KEYS)labels.add(DesktopKeyChord.label(key));
+    ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);
+    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+    choose.setAdapter(adapter);panel.addView(choose,new LinearLayout.LayoutParams(-1,dp(52)));
+    TextView preview=label("Enter",15,DesignSystem.TEXT);preview.setPadding(0,dp(10),0,dp(10));panel.addView(preview);
+    java.util.function.Supplier<String[]> selection=()->{
+      boolean[] checked=new boolean[modifiers.length];
+      for(int i=0;i<checked.length;i++)checked[i]=modifiers[i].isChecked();
+      int position=choose.getSelectedItemPosition();
+      return DesktopKeyChord.keys(checked,DesktopKeyChord.KEYS.get(Math.max(0,position)));
+    };
+    Runnable update=()->{
+      java.util.List<String> names=new ArrayList<>();
+      for(String key:selection.get())names.add(DesktopKeyChord.label(key));
+      preview.setText(String.join(" + ",names));
+    };
+    for(android.widget.CheckBox modifier:modifiers)modifier.setOnCheckedChangeListener((control,checked)->update.run());
+    choose.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+      public void onNothingSelected(AdapterView<?> v){}
+      public void onItemSelected(AdapterView<?> v,View row,int position,long item){update.run();}
+    });
+    new android.app.AlertDialog.Builder(this).setTitle("Windows keyboard").setView(panel)
+      .setPositiveButton("Send key",(dialog,which)->{
+        // A dialog opened on an old connection cannot send a chord through
+        // a successor view. The ordinary frame admission remains mandatory.
+        if(current!=original||!fresh()||original.pending!=null){
+          note("Display changed. Reopen the keyboard on a fresh Windows screen.");return;
+        }
+        try{String[] chord=selection.get();key(chord.length==1?"press":"hotkey",chord);}
+        catch(Exception unavailable){note("No Windows keyboard action sent.");}
+      }).setNegativeButton("Cancel",null).show();
   }
   private void refreshQuickComposer(){
     if(quickText==null||quickSend==null||draftCount==null)return;

@@ -501,26 +501,25 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                             # retrieved even if no live peer remains to ACK.
                             task.add_done_callback(lambda finished:None if finished.cancelled() else finished.exception())
                             peer=None
-                            async def watch_text_peer():
-                                # The protocol permits one unacknowledged input.
-                                # A text apply cannot delegate disconnect detection
-                                # solely to frame capture, which may be stalled.
+                            async def watch_input_peer():
+                                # One unacknowledged input at a time. Every
+                                # bound sequence, including drag and chords,
+                                # must observe disconnect independent of frame capture.
                                 await websocket.receive()
                                 closed.set()
                             try:
-                                if payload.get('action') in ('type','text_apply'):
-                                    peer=asyncio.create_task(watch_text_peer())
-                                    await asyncio.wait({task,peer},return_when=asyncio.FIRST_COMPLETED)
-                                    # Propagate transport failure and withdraw
-                                    # authority before waiting for OS dispatch.
-                                    if peer.done():
-                                        closed.set()
-                                        await peer
+                                peer=asyncio.create_task(watch_input_peer())
+                                await asyncio.wait({task,peer},return_when=asyncio.FIRST_COMPLETED)
+                                # Propagate transport failure and withdraw
+                                # authority before waiting for OS dispatch.
+                                if peer.done():
+                                    closed.set()
+                                    await peer
                                 result=await asyncio.shield(task)
                             except BaseException:
                                 closed.set()
-                                # No further physical text batches may execute;
-                                # wait before closing the staged upload handle.
+                                # Withdraw further physical steps; wait for
+                                # the exact sequence's held-control/file cleanup.
                                 with contextlib.suppress(Exception,asyncio.CancelledError):await asyncio.shield(task)
                                 raise
                             finally:

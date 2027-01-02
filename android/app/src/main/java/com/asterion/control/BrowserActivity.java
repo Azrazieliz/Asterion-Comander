@@ -4167,6 +4167,9 @@ public final class BrowserActivity extends Activity {
                 page.heading("Ad and tracker filters");
                 page.add(page.body,page.text(java.text.NumberFormat.getIntegerInstance().format(protection.subscriptionRules())+
                     " network filters available",15,DesignSystem.TEXT,true));
+                if(protection.proceduralRules()>0)page.add(page.body,page.text(
+                    java.text.NumberFormat.getIntegerInstance().format(protection.proceduralRules())+
+                    " supported site-specific text-hiding rules available; not counted as blocked network requests.",12,DesignSystem.MUTED,false));
                 if(protection.lastUpdated()>0){
                     page.gap(6);page.add(page.body,page.text("Updated "+java.text.DateFormat.getDateInstance().format(
                         new java.util.Date(protection.lastUpdated())),13,DesignSystem.MUTED,false));

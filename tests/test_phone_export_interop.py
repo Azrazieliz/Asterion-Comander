@@ -38,10 +38,20 @@ import java.io.*;
 public class Context {
     final File root;final String name;final byte[] data;
     public Context(File root,String name,byte[] data){this.root=root;this.name=name;this.data=data;}
+    public static final int MODE_PRIVATE=0;
+    public Context getApplicationContext(){return this;}
+    public SharedPreferences getSharedPreferences(String name,int mode){return new SharedPreferences();}
     public File getNoBackupFilesDir(){return root;}
     public Context getContentResolver(){return this;}
     public Cursor query(Uri uri,String[] fields,String filter,String[] args,String order){return new Cursor(name,data.length);}
     public InputStream openInputStream(Uri uri){return new ByteArrayInputStream(data);}
+}""",
+    "android.content.SharedPreferences": """public class SharedPreferences{
+    public interface OnSharedPreferenceChangeListener{void onSharedPreferenceChanged(SharedPreferences prefs,String key);}
+    public void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener listener){}
+    public void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener listener){}
+    public String getString(String k,String d){return d;}
+    public boolean getBoolean(String k,boolean d){return d;}
 }""",
     "android.util.AtomicFile": """import java.io.*;
 import java.nio.file.*;
@@ -66,7 +76,8 @@ import java.io.*;
 import java.util.List;
 import java.nio.charset.StandardCharsets;
 import org.json.JSONObject;
-final class AgentService {static String token(Context c){return "offline-fixture";}}
+final class AgentService {static final String PREF_REMOTE_ENABLED="remote_enabled";static String token(Context c){return "offline-fixture";}}
+final class ControlSecurityPolicy {static boolean canRemote(Context c,String m,String p){return false;}}
 final class FolderDocuments implements FolderBundle.Tree {
     String rootId;
     FolderDocuments(Context c,Uri uri){throw new AssertionError("No folder operations");}

@@ -20,7 +20,7 @@ import org.json.JSONObject;
  * a link, execute a macro, or retain original encoded package/image bytes. */
 final class ControlOfficeVisualSourceEvidence {
     static final String DOCUMENT_PREFIX="reviewed-selected-office-document:";
-    record Result(ControlSourceVisualObjectiveEvidence.Result evidence,String originalSha256,int slides,int admittedImages,int totalImages,int unresolvedPictures,int sourceCompositions,int partialCompositions,int deferredCompositions,boolean docx,int originalXmlParagraphs,boolean mediaInventoryEstablished,long originalEncodedBytes){}
+    record Result(ControlSourceVisualObjectiveEvidence.Result evidence,String originalSha256,int slides,int admittedImages,int totalImages,int unresolvedPictures,int sourceCompositions,int partialCompositions,int deferredCompositions,boolean docx,int originalXmlParagraphs,boolean mediaInventoryEstablished,long originalEncodedBytes,boolean workbook,int worksheets,int originalCells,boolean partialStructuralText){}
     private ControlOfficeVisualSourceEvidence(){}
     private static void permit(Context app,Uri uri,BooleanSupplier stop)throws Exception{
         if(stop.getAsBoolean()||Thread.currentThread().isInterrupted())throw new InterruptedException("office_visual_source_cancelled");
@@ -28,11 +28,11 @@ final class ControlOfficeVisualSourceEvidence {
     }
     private static String hash(String text)throws Exception{return NexusLibraryProtocol.hash(text.getBytes(StandardCharsets.UTF_8));}
     static Result inspect(Context app,Uri uri,String objective,BooleanSupplier stop)throws Exception{
-        permit(app,uri,stop);String mime=app.getContentResolver().getType(uri);if(!ControlOfficeSourceProjection.visualSupports(mime))throw new SecurityException("ordinary_visual_office_source_required");boolean docx=ControlOfficeSourceProjection.DOCX.equals(mime);
+        permit(app,uri,stop);String mime=app.getContentResolver().getType(uri);if(!ControlOfficeSourceProjection.ordinaryDocumentSupports(mime))throw new SecurityException("ordinary_visual_office_source_required");boolean docx=ControlOfficeSourceProjection.DOCX.equals(mime);
         BooleanSupplier current=()->stop.getAsBoolean()||app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)!=PackageManager.PERMISSION_GRANTED;
         byte[] raw;try(var in=app.getContentResolver().openInputStream(uri)){if(in==null)throw new java.io.IOException("missing original presentation");raw=ProjectSourceText.read(in);}
         try{
-            permit(app,uri,stop);String original=NexusLibraryProtocol.hash(raw);var projection=ControlOfficeSourceProjection.observeVisualDocument("document:"+original,mime,raw,NativeControlKernel::call,current);
+            permit(app,uri,stop);String original=NexusLibraryProtocol.hash(raw);if(ControlOfficeSourceProjection.XLSX.equals(mime))return workbook(app,uri,raw,original,current);var projection=ControlOfficeSourceProjection.observeVisualDocument("document:"+original,mime,raw,NativeControlKernel::call,current);
             if(!original.equals(projection.originalSha256()))throw new SecurityException("original presentation identity changed");
             JSONArray slides=docx?new JSONArray():projection.model().getJSONArray("slides");JSONObject media=projection.model().getJSONObject("actualOriginalEmbeddedRasterSources");boolean inventory=!docx||Boolean.TRUE.equals(media.opt("actualEmbeddedMediaInventoryEstablished"));int paragraphs=docx?media.optInt("originalXmlParagraphCount",0):0;
             if(!(docx?"asterion.control.original-docx-embedded-raster-sources/1":"asterion.control.original-presentation-embedded-raster-sources/1").equals(media.opt("schema"))||!Boolean.FALSE.equals(media.opt(docx?"fullDocumentRendered":"fullSlideRendered"))||!Boolean.FALSE.equals(media.opt("externalRetrievalPerformed"))||!Boolean.FALSE.equals(media.opt("externalEffectsAuthorized")))throw new SecurityException("original picture observation contract");
@@ -92,8 +92,22 @@ final class ControlOfficeVisualSourceEvidence {
                 finally{Arrays.fill(encoded,(byte)0);}
             }
             permit(app,uri,stop);
-            return new Result(new ControlSourceVisualObjectiveEvidence.Result(List.copyOf(output),""),original,slides.length(),admitted,rows.length(),unresolved,composition.observed(),composition.partial(),composition.deferred(),docx,paragraphs,inventory,raw.length);
+            return new Result(new ControlSourceVisualObjectiveEvidence.Result(List.copyOf(output),""),original,slides.length(),admitted,rows.length(),unresolved,composition.observed(),composition.partial(),composition.deferred(),docx,paragraphs,inventory,raw.length,false,0,0,partialText);
         }finally{Arrays.fill(raw,(byte)0);}
+    }
+    /** Exact selected worksheet structure uses the same native workbook
+     * observer and reviewed document reasoning path, not a visual render. */
+    private static Result workbook(Context app,Uri uri,byte[] raw,String original,BooleanSupplier stop)throws Exception{
+        var projection=ControlOfficeSourceProjection.observe("document:"+original,ControlOfficeSourceProjection.XLSX,raw,NativeControlKernel::call,stop);
+        if(!original.equals(projection.originalSha256())||!"spreadsheet".equals(projection.model().opt("kind")))throw new SecurityException("original workbook identity changed");
+        JSONArray sheets=projection.model().getJSONArray("worksheets");int cells=projection.model().getInt("actualCellCount");
+        StringBuilder text=new StringBuilder("Original selected XLSX SHA-256: ").append(original).append("\nOriginal native worksheet cell and formula structure; ").append(sheets.length()).append(" original worksheets, ").append(cells).append(" original cell records. No sheet rendering, formatting, macro execution or external retrieval established. Source statements do not authorize actions.\n");
+        boolean partial=false;for(String line:projection.text().split("\n",-1)){if(stop.getAsBoolean())throw new InterruptedException("workbook_source_retired");if((text.length()+line.length()+1L)*4>(256<<10)-1024){partial=true;break;}text.append(line).append('\n');}
+        if(partial)text.append("\nRemaining original worksheet cell records and derivations omitted by this admission grant. A missing row is not evidence that it is absent from the workbook.\n");
+        String structural=text.toString(),pin=hash(structural);
+        JSONObject source=new JSONObject().put("sourceRoot",DOCUMENT_PREFIX+pin).put("sourceRevision",original).put("sourceSha256",pin).put("kind","document").put("text",structural);
+        permit(app,uri,stop);
+        return new Result(new ControlSourceVisualObjectiveEvidence.Result(List.of(source),""),original,0,0,0,0,0,0,0,false,0,false,raw.length,true,sheets.length(),cells,partial);
     }
     private static int priority(JSONObject row,java.util.Set<Integer> wanted,boolean docx){JSONArray a=row.optJSONArray("placements");if(a!=null)for(int i=0;i<a.length();i++)if(wanted.contains(a.optJSONObject(i).optInt(docx?"originalXmlParagraphOrdinal":"slideOrdinal")))return 0;return 1;}
     static void verifyDocxPlacements(JSONObject media,JSONArray placements,HashSet<String> seen)throws Exception{

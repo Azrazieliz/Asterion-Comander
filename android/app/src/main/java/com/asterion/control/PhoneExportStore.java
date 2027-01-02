@@ -1,6 +1,7 @@
 package com.asterion.control;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
@@ -38,6 +39,89 @@ final class PhoneExportStore {
     private static boolean preparing=false;
     private static String sealingLegacy=null;
     private PhoneExportStore(){}
+    /** Exact local owner approval for one selected-file preparation. The
+     * secrets remain only in the live worker; the receipt keeps a hash. */
+    static final class PreparationScope implements AutoCloseable {
+        private final String origin,windows,phone,pin;
+        private final SharedPreferences control,agent,policy;
+        private final SharedPreferences.OnSharedPreferenceChangeListener listener;
+        private final java.util.concurrent.atomic.AtomicBoolean retired=new java.util.concurrent.atomic.AtomicBoolean();
+        private PreparationScope(Context app,String origin,String windows,String phone)throws Exception{
+            this.origin=origin;this.windows=windows;this.phone=phone;
+            pin=preparationPin(origin,windows,phone);
+            control=app.getSharedPreferences("control",Context.MODE_PRIVATE);
+            agent=app.getSharedPreferences("agent",Context.MODE_PRIVATE);
+            policy=app.getSharedPreferences("owner_security_policy_v1",Context.MODE_PRIVATE);
+            // A relevant preference change retires this live grant even if
+            // the owner restores the original values before the next read.
+            listener=(prefs,key)->{
+                if(key==null||(prefs==control&&("url".equals(key)||"token".equals(key)))||
+                   (prefs==agent&&("token".equals(key)||AgentService.PREF_REMOTE_ENABLED.equals(key)))||
+                   (prefs==policy&&("mode".equals(key)||"allow:file_transfer".equals(key))))close();
+            };
+            control.registerOnSharedPreferenceChangeListener(listener);
+            agent.registerOnSharedPreferenceChangeListener(listener);
+            policy.registerOnSharedPreferenceChangeListener(listener);
+            if(retired.get())unregister();
+        }
+        String pin(){return pin;}
+        boolean current(Context app){
+            if(retired.get())return false;
+            boolean valid=false;
+            try{
+                valid=agent.getBoolean(AgentService.PREF_REMOTE_ENABLED,false)&&
+                    origin.equals(control.getString("url",""))&&windows.equals(control.getString("token",""))&&
+                    phone.equals(agent.getString("token",""))&&ControlSecurityPolicy.canRemote(app,"POST","/transfer/start");
+            }catch(RuntimeException unavailable){}
+            if(!valid)close();
+            return valid&&!retired.get();
+        }
+        void require(Context app)throws InterruptedException{
+            if(Thread.currentThread().isInterrupted())throw new InterruptedException("Export preparation stopped");
+            if(!current(app))throw new SecurityException("Original prepared-file authority changed");
+        }
+        private void unregister(){
+            control.unregisterOnSharedPreferenceChangeListener(listener);
+            agent.unregisterOnSharedPreferenceChangeListener(listener);
+            policy.unregisterOnSharedPreferenceChangeListener(listener);
+        }
+        @Override public void close(){
+            if(retired.compareAndSet(false,true))unregister();
+        }
+    }
+    private static String preparationPin(String origin,String windows,String phone)throws Exception{
+        return digest(("phone-file-preparation-v1\0"+origin+"\0"+windows+"\0"+phone).getBytes(StandardCharsets.UTF_8));
+    }
+    private static String currentPreparationPin(Context app)throws Exception{
+        var pc=app.getSharedPreferences("control",Context.MODE_PRIVATE);
+        var agent=app.getSharedPreferences("agent",Context.MODE_PRIVATE);
+        return preparationPin(pc.getString("url",""),pc.getString("token",""),agent.getString("token",""));
+    }
+    static PreparationScope capturePreparationScope(Context context)throws Exception{
+        Context app=context.getApplicationContext();
+        var pc=app.getSharedPreferences("control",Context.MODE_PRIVATE);
+        var agent=app.getSharedPreferences("agent",Context.MODE_PRIVATE);
+        String origin=pc.getString("url",""),windows=pc.getString("token",""),phone=agent.getString("token","");
+        if(origin.isBlank()||windows.length()<32||phone.length()<=32||origin.indexOf(0)>=0||windows.indexOf(0)>=0||phone.indexOf(0)>=0)
+            throw new SecurityException("Original transfer pairing unavailable");
+        PreparationScope scope=new PreparationScope(app,origin,windows,phone);
+        try{scope.require(app);return scope;}
+        catch(Exception invalid){scope.close();throw invalid;}
+    }
+    /** Reconcile only a pre-reserved exact export ID under the original
+     * current scope. This never opens a selected SAF URI or creates proof. */
+    static JSONObject preparationRecord(Context app,String id,String pin)throws Exception{
+        if(!identity(id)||pin==null||!pin.matches("[a-f0-9]{64}"))return null;
+        try(PreparationScope current=capturePreparationScope(app)){
+            if(!pin.equals(current.pin()))return null;
+            synchronized(LOCK){
+                JSONObject row=read(app,id);
+                if(row==null||!id.equals(row.optString("id"))||!pin.equals(row.opt("preparation_scope"))||
+                    !RANGE_PROOF.equals(row.optString("range_proof"))||!current.current(app))return null;
+                return publicRecord(row);
+            }
+        }
+    }
 
     private static File dir(Context c){return new File(c.getNoBackupFilesDir(),"native-phone-export-v1");}
     private static AtomicFile record(Context c,String key){return new AtomicFile(new File(dir(c),key+".json"));}
@@ -84,6 +168,9 @@ final class PhoneExportStore {
             throw new IllegalStateException("Prepared export receipt could not be verified");
     }
     private static void buildProof(Context c,JSONObject row,String token,String legacyKey)throws Exception{
+        buildProof(c,row,token,legacyKey,null,null);
+    }
+    private static void buildProof(Context c,JSONObject row,String token,String legacyKey,PreparationScope scope,FolderBundle.Progress progress)throws Exception{
         String id=row.getString("id");
         long size=row.getLong("size");
         byte[] domain=blockDomain(row),block=new byte[CHUNK_MAX];
@@ -94,7 +181,8 @@ final class PhoneExportStore {
             if(from.length()!=size)throw new IllegalStateException("Prepared file changed");
             for(long offset=0;offset<size;){
                 FolderBundle.checkpoint();
-                if(!token.equals(AgentService.token(c))||
+                if(scope!=null)scope.require(c);
+                if((scope==null?!token.equals(AgentService.token(c)):!scope.current(c))||
                     (legacyKey!=null&&!record(c,legacyKey).getBaseFile().isFile()))
                     throw new IllegalStateException("Prepared export authorization changed");
                 int length=(int)Math.min(CHUNK_MAX,size-offset);
@@ -102,6 +190,7 @@ final class PhoneExportStore {
                 full.update(block,0,length);
                 out.write(blockProof(mac,domain,offset,block,length));
                 offset+=length;
+                if(progress!=null)progress.update("verifying_file",offset);
             }
             if(from.length()!=size||!row.getString("sha256").equals(hex(full.digest())))
                 throw new IllegalStateException("Prepared file differs from its original checksum");
@@ -145,6 +234,12 @@ final class PhoneExportStore {
             if(now<created||now-created>=TTL_MS||!pairing(c).equals(r.optString("pairing"))){
                 file.delete();data.delete();proof(c,id).delete();return null;
             }
+            // Current reviewed file preparations are bound to both existing
+            // paired endpoints. A successor Windows credential cannot read
+            // them; report unavailable (rather than orphan) to preserve bytes.
+            if(r.has("preparation_scope")&&(!r.optString("preparation_scope").matches("[a-f0-9]{64}")||
+                !r.optString("preparation_scope").equals(currentPreparationPin(c))))
+                throw new SecurityException("Original prepared-file pairing changed");
             if(!data.isFile()||data.length()!=r.getLong("size"))
                 throw new IllegalStateException("Prepared bytes unavailable");
             if(r.has("range_proof")){
@@ -245,9 +340,12 @@ final class PhoneExportStore {
     interface Writer { Snapshot write(File file)throws Exception; }
     /** Called only by the owner-confirmed picker workflow, off the UI thread. */
     static JSONObject prepare(Context c,Uri uri)throws Exception{
-        if(uri==null||!"content".equals(uri.getScheme()))
+        return prepareFile(c,uri,UUID.randomUUID().toString().replace("-",""),null,null);
+    }
+    static JSONObject prepareFile(Context c,Uri uri,String id,PreparationScope scope,FolderBundle.Progress progress)throws Exception{
+        if(uri==null||!"content".equals(uri.getScheme())||!identity(id))
             throw new IllegalArgumentException("Select a file using Android's document picker");
-        String id=UUID.randomUUID().toString().replace("-","");
+        if(scope!=null)scope.require(c);
         String name=displayName(c,uri);
         return prepareSnapshot(c,id,name,file->{
             MessageDigest hash=MessageDigest.getInstance("SHA-256");
@@ -260,25 +358,30 @@ final class PhoneExportStore {
                         throw new java.io.IOException("Insufficient phone storage for the prepared copy");
                 }
             }catch(IllegalArgumentException ignored){ /* Some document providers omit the optional size. */ }
+            if(scope!=null)scope.require(c);
+            if(progress!=null)progress.update("preparing_file",0);
             try(InputStream in=c.getContentResolver().openInputStream(uri);
                 FileOutputStream out=new FileOutputStream(file)){
                 if(in==null)throw new IllegalStateException("Selected document is unavailable");
                 byte[] buffer=new byte[128*1024];
-                int n;
-                while((n=in.read(buffer))!=-1){
+                while(true){
                     if(Thread.currentThread().isInterrupted())throw new InterruptedException("Export preparation stopped");
+                    if(scope!=null)scope.require(c);
+                    int n=in.read(buffer);if(n==-1)break;
+                    if(scope!=null)scope.require(c);
                     if(n==0)continue;
-                    size+=n;
+                    size=Math.addExact(size,n);
                     if(size>FILE_MAX||(declared>=0&&size>declared))
                         throw new IllegalArgumentException("Provider stream exceeds its authorized extent");
                     hash.update(buffer,0,n);out.write(buffer,0,n);
+                    if(progress!=null)progress.update("preparing_file",size);
                 }
                 out.flush();out.getFD().sync();
             }
             if(declared>=0&&declared!=size)
                 throw new java.io.IOException("The document provider returned an incomplete original");
             return new Snapshot(size,hex(hash.digest()));
-        });
+        },scope,progress);
     }
     /** Folder bytes enter the exact same immutable, expiring prepared export
      * store; no separate server, broad storage grant or extra staged copy. */
@@ -301,7 +404,11 @@ final class PhoneExportStore {
         });
     }
     private static JSONObject prepareSnapshot(Context c,String id,String name,Writer writer)throws Exception{
-        String token=AgentService.token(c),bound=pairing(token);
+        return prepareSnapshot(c,id,name,writer,null,null);
+    }
+    private static JSONObject prepareSnapshot(Context c,String id,String name,Writer writer,PreparationScope scope,FolderBundle.Progress progress)throws Exception{
+        if(scope!=null)scope.require(c);
+        String token=scope==null?AgentService.token(c):scope.phone,bound=pairing(token);
         File folder=dir(c),data=bytes(c,id);
         synchronized(LOCK){
             if(preparing)throw new IllegalStateException("Another file is being prepared");
@@ -322,6 +429,7 @@ final class PhoneExportStore {
                     proof(c,f.getName().substring(0,32)).delete();
                 }
             }
+            if(scope!=null)scope.require(c);
             preparing=true;
         }
         boolean ready=false,owned=false,receiptAttempted=false;
@@ -334,9 +442,13 @@ final class PhoneExportStore {
             JSONObject r=new JSONObject().put("schema",1).put("id",id).put("name",name)
                 .put("size",snapshot.size).put("sha256",snapshot.digest).put("pairing",bound)
                 .put("created_at_ms",System.currentTimeMillis()).put("range_proof",RANGE_PROOF);
-            buildProof(c,r,token,null);
+            if(scope!=null)r.put("preparation_scope",scope.pin());
+            if(progress!=null)progress.update("verifying_file",0);
+            buildProof(c,r,token,null,scope,progress);
             synchronized(LOCK){
-                if(Thread.currentThread().isInterrupted()||!bound.equals(pairing(c)))
+                if(scope!=null)scope.require(c);
+                String currentScope=scope==null?pairing(c):pairing(c.getSharedPreferences("agent",Context.MODE_PRIVATE).getString("token",""));
+                if(Thread.currentThread().isInterrupted()||!bound.equals(currentScope))
                     throw new IllegalStateException("Preparation or pairing changed");
                 receiptAttempted=true;
                 writeRecord(c,id,r);
@@ -389,7 +501,9 @@ final class PhoneExportStore {
                     System.arraycopy(block,(int)(left-first),data,(int)(left-offset),(int)(right-left));
                 }
             }
-            if(!token.equals(AgentService.token(c)))throw new IllegalStateException("Export pairing changed");
+            if(!token.equals(AgentService.token(c))||r.has("preparation_scope")&&
+                !r.optString("preparation_scope").equals(currentPreparationPin(c)))
+                throw new IllegalStateException("Export pairing changed");
             return publicRecord(r).put("offset",offset).put("length",length)
                 .put("chunk_sha256",digest(data)).put("data",Base64.getEncoder().encodeToString(data));
         }

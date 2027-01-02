@@ -456,7 +456,8 @@ public final class AgentService extends Service {
       json(out,403,error(denied.getMessage()));
     }catch(Exception unavailable){
       if(!original.getAsBoolean()){socket.close();return;}
-      json(out,400,error(path.equals("/app-bridge/apps")?"App bridge discovery unavailable":unavailable.getMessage()));
+      json(out,400,error(path.equals("/app-bridge/apps")?"App bridge discovery unavailable":
+        path.startsWith("/transfer/export/")?"Prepared export unavailable":unavailable.getMessage()));
     }
   }
   private void closeRemoteSockets(){
@@ -725,13 +726,13 @@ public final class AgentService extends Service {
     // POST is deliberate: export reads must pass the owner's file-transfer
     // policy even though the immutable range read is idempotent.
     if(method.equals("POST")&&path.equals("/transfer/export/list")){
-      try{if(body.length()!=0)throw new IllegalArgumentException("Invalid export list request");
-        json(out,200,PhoneExportStore.list(this));}
-      catch(Exception e){json(out,400,error("Prepared export unavailable"));}return;
+      partnerHttp(s,out,auth,method,path,()->{
+        if(body.length()!=0)throw new IllegalArgumentException("Invalid export list request");
+        return PhoneExportStore.list(this);
+      });return;
     }
     if(method.equals("POST")&&path.equals("/transfer/export/chunk")){
-      try{json(out,200,PhoneExportStore.chunk(this,body));}
-      catch(Exception e){json(out,400,error("Export not authorized or invalid range"));}return;
+      partnerHttp(s,out,auth,method,path,()->PhoneExportStore.chunk(this,body));return;
     }
     if(method.equals("GET")&&path.startsWith("/transfer/status/")){
       try{json(out,200,transfers.status(path.substring("/transfer/status/".length())));}

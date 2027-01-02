@@ -827,6 +827,16 @@ def _dispatch_desktop_input(data: DesktopInput, preflight,continuation=None):
         if preflight is not None:preflight()
         x,y=data.x+offset_x,data.y+offset_y
         to_x,to_y=data.to_x+offset_x,data.to_y+offset_y
+        if data.expected_monitor is not None and continuation is not None and data.action in (
+                'click','double_click','right_click','move','drag','scroll','press','hotkey'):
+            keys=[key.lower() for key in data.keys]
+            if data.action in ('press','hotkey') and (
+                    not keys or (data.action=='press' and len(keys)!=1) or len(set(keys))!=len(keys) or
+                    any(not re.fullmatch(r'[a-z0-9_]+',key) or not pg.isValidKey(key) for key in keys)):
+                raise HTTPException(422,'Windows keyboard action contains invalid or unsupported keys')
+            from .windows_pointer_keys import dispatch_bound
+            return dispatch_bound(pg,data.action,x=x,y=y,to_x=to_x,to_y=to_y,seconds=data.seconds,
+                                  amount=data.amount,positioned_scroll=positioned_scroll,keys=keys,authorized=continuation)
         if data.action in ('click', 'double_click', 'right_click', 'move', 'drag', 'mouse_down', 'mouse_up'):
             if data.action == 'click': pg.click(x, y)
             elif data.action == 'double_click': pg.doubleClick(x, y)

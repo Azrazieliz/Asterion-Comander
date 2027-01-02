@@ -83,8 +83,12 @@ final class NativeVoiceControl {
      * access or a canonical dialogue; it does not request audio focus. */
     static NativeVoiceRuntime readback(NativeVoiceRuntime.Listener listener){return readback(null,null,listener);}
     static NativeVoiceRuntime readback(Context context,ControlCognitionRuntime.ReadingPin pin,NativeVoiceRuntime.Listener listener){
+        return readback(context,pin,null,listener);
+    }
+    static NativeVoiceRuntime readback(Context context,ControlCognitionRuntime.ReadingPin pin,ElysiumVoiceCandidate selected,NativeVoiceRuntime.Listener listener){
         Handler main=new Handler(Looper.getMainLooper());
         NativeVoiceKernelEngine engine=new NativeVoiceKernelEngine().withForegroundPronunciationConsent();
+        if(selected!=null)engine.withExplicitSynthesisCandidate(selected);
         if(pin!=null){
             Context owner=java.util.Objects.requireNonNull(context).getApplicationContext();
             engine.withExplicitReadbackReadings(new NativeVoiceKernelEngine.ReadingSource(){

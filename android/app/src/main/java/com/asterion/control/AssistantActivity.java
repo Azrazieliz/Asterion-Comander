@@ -30,6 +30,7 @@ import java.util.UUID;
 
 /** Local assistant workspace. No changes to the paired agent, signer or specialist engines. */
 public final class AssistantActivity extends Activity {
+    static final String SHARED_WORK_RESULT="com.asterion.control.SHARED_WORK_RESULT";
     static final String FROM_LAUNCHER="com.asterion.control.CHAT_LANDING";
     private final AssistantSession session=AssistantSession.INSTANCE;
     private final Runnable observer=this::render;
@@ -53,7 +54,7 @@ public final class AssistantActivity extends Activity {
     private NativeVoiceTurnPanel nativeVoicePanel;
     private AlertDialog nativeReadbackConsent;
     private TextView answerSpeechButton;
-    private Runnable answerSpeechTimeout;
+    private Runnable answerSpeechTimeout,nativeReadbackSourceCheck;
     private android.speech.SpeechRecognizer dictation;
     private final AssistantDictation dictationAttempt=new AssistantDictation();
     private Runnable dictationDeadline;
@@ -299,10 +300,10 @@ public final class AssistantActivity extends Activity {
             catch(IllegalArgumentException invalid){notice("Invalid reviewed research selection.");}
             return;
         }
-        String sharedWork=incoming.getStringExtra("shared_work_task");
-        incoming.removeExtra("shared_work_task");
+        String sharedWork=incoming.getStringExtra("shared_work_task"),sharedResult=incoming.getStringExtra(SHARED_WORK_RESULT);
+        incoming.removeExtra("shared_work_task");incoming.removeExtra(SHARED_WORK_RESULT);
         if(state==null&&sharedWork!=null&&!sharedWork.isBlank()){
-            openSharedWorkConversation(sharedWork);return;
+            openSharedWorkConversation(sharedWork,sharedResult);return;
         }
         if(cameraObservation&&cameraHandoff!=null&&elysiumCameraRequest==null){notice("The original Elysium camera request is no longer current.");finish();return;}
         if(elysiumCameraRequest==null)restoreSavedConversation(state);
@@ -320,28 +321,85 @@ public final class AssistantActivity extends Activity {
         ElysiumCameraHandoff.Pending pending=elysiumCameraRequest;elysiumCameraRequest=null;
         if(pending!=null){pending.cancel();if(closeActivity&&!isFinishing())finish();}
     }
-    private void openSharedWorkConversation(String taskId){
-        // The Intent supplies only an existing task identity. Resolve its
-        // current scope from the shared durable runtime, not Intent metadata.
+    private boolean sharedWorkCurrent(AssistantConversation.Review review){return chatStartup.attached()&&managementCurrent(review);}
+    private void openSharedWorkConversation(String taskId,String resultDigest){
+        // Intent metadata is not evidence or authority. Resolve the original
+        // Work scope and, when selected, the exact settled receipt again.
         AssistantConversation original=session.conversation;
         if(!idle())return;
+        AssistantConversation.Review origin=original.review();
         session.work.execute(()->{
             try{
                 ControlCognitionRuntime runtime=ControlCognitionRuntime.get(getApplicationContext());
-                var scope=runtime.workConversationScope(taskId);
+                var scope=resultDigest==null?runtime.workConversationScope(taskId):runtime.reviewedSharedWorkResult(taskId,resultDigest).scope();
+                runOnUiThread(()->{
+                    if(!sharedWorkCurrent(origin))return;
+                    Runnable open=()->finishSharedWorkNavigation(origin,taskId,resultDigest,scope);
+                    if(scope.conversation().equals(original.id))open.run();else confirmDraftChange(open);
+                });
+            }catch(Exception failure){runOnUiThread(()->{if(alive&&chatStartup.attached()&&origin.matches(session.conversation))notice("The original conversation or selected Work result is unavailable. Nothing was replaced.");});}
+        });
+    }
+    private void finishSharedWorkNavigation(AssistantConversation.Review origin,String taskId,String resultDigest,ControlCognitionRuntime.WorkConversationScope expected){
+        if(!sharedWorkCurrent(origin))return;
+        AssistantConversation original=origin.owner();
+        session.work.execute(()->{
+            try{
+                ControlCognitionRuntime runtime=ControlCognitionRuntime.get(getApplicationContext());
+                var attachment=resultDigest==null?null:runtime.reviewedSharedWorkResult(taskId,resultDigest);
+                var current=attachment==null?runtime.workConversationScope(taskId):attachment.scope();
+                if(!current.equals(expected))throw new SecurityException("work_chat_scope_changed");
                 AssistantConversation selected;
-                if(scope.conversation().equals(original.id)){selected=original;}
+                if(current.conversation().equals(original.id))selected=original;
                 else{
                     if(!ControlAssistantPreferences.saveHistory(this))throw new SecurityException("saved_history_disabled");
-                    selected=ControlAssistantMemory.loadConversation(this,scope.conversation());
+                    selected=ControlAssistantMemory.loadConversation(this,current.conversation());
                 }
-                if(!scope.conversation().equals(selected.id)||!scope.project().equals(selected.project)||!scope.equals(runtime.workConversationScope(taskId)))throw new SecurityException("work_chat_scope_changed");
+                if(!current.conversation().equals(selected.id)||!current.project().equals(selected.project)||!current.equals(runtime.workConversationScope(taskId)))throw new SecurityException("work_chat_scope_changed");
                 runOnUiThread(()->{
-                    if(!alive||session.busy()||session.conversation!=original)return;
-                    if(selected==original){notice("Opened the original shared conversation.");return;}
-                    confirmDraftChange(()->{if(session.conversation==original&&preserveBeforeSwitch())showConversation(selected);});
+                    if(!sharedWorkCurrent(origin)||selected!=original&&!ControlAssistantPreferences.saveHistory(this))return;
+                    if(selected!=original){if(!preserveBeforeSwitch())return;showConversation(selected);}
+                    if(attachment==null){notice("Opened the original shared conversation.");return;}
+                    if(!idle()){notice("Opened the original shared conversation. Finish the active response before selecting the result from Context.");return;}
+                    offerSharedWorkAttachment(selected,attachment);
                 });
-            }catch(Exception failure){runOnUiThread(()->{if(alive&&session.conversation==original)notice("The original conversation is unavailable or its scope changed. No conversation was replaced.");});}
+            }catch(Exception failure){runOnUiThread(()->{if(alive&&chatStartup.attached()&&origin.matches(session.conversation))notice("The original conversation or selected Work result changed. Nothing was replaced.");});}
+        });
+    }
+    private void offerSharedWorkAttachment(AssistantConversation owner,ControlCognitionRuntime.SharedWorkAttachment attachment){
+        if(owner.privateWindows()||!attachment.scope().conversation().equals(owner.id)||!attachment.scope().project().equals(owner.project))return;
+        AssistantConversation.Review review=owner.review();
+        new AlertDialog.Builder(this).setTitle("Discuss this exact Work result?")
+            .setMessage(attachment.ref().name()+"\n\nAttach the original reviewed result to your next question in this conversation. Your unsent draft and other reviewed sources stay unchanged. No tools will run and nothing will be sent until you send a message.")
+            .setPositiveButton("Attach result",(d,w)->attachSharedWorkResult(review,attachment)).setNegativeButton("Keep conversation only",null).show();
+    }
+    private void attachSharedWorkResult(AssistantConversation.Review review,ControlCognitionRuntime.SharedWorkAttachment offered){
+        if(!sharedWorkCurrent(review))return;
+        AssistantConversation owner=review.owner();String project=owner.project,pendingId=owner.pendingSourceId;
+        AssistantProjectSelection prior=owner.pendingReviewedSources;String pendingName=owner.pendingSourceName;var priorContinuation=owner.savedReviewedContinuation;
+        session.work.execute(()->{
+            try{
+                ControlCognitionRuntime runtime=ControlCognitionRuntime.get(getApplicationContext());
+                var exact=runtime.reviewedSharedWorkResult(offered.ref().taskId(),offered.ref().resultDigest());
+                if(!offered.equals(exact)||!exact.scope().conversation().equals(owner.id)||!project.equals(exact.scope().project()))throw new SecurityException("selected_work_result_changed");
+                java.util.List<AssistantProjectSelection.Ref> documents=java.util.List.of();
+                if(!pendingId.isEmpty()){
+                    JSONArray available=ControlAssistantMemory.projectSources(this,project);AssistantProjectSelection.Ref found=null;
+                    for(int i=0;i<available.length();i++){JSONObject row=available.getJSONObject(i);if(pendingId.equals(row.opt("id"))){found=new AssistantProjectSelection.Ref(pendingId,row.getString("name"),row.getString("sha256"),row.getLong("bytes"));break;}}
+                    if(found==null)throw new SecurityException("selected_document_unavailable");documents=java.util.List.of(found);
+                }
+                AssistantProjectSelection merged=AssistantProjectSelection.combine(prior,new AssistantProjectSelection(project,documents,java.util.List.of(),java.util.List.of(exact.ref())));
+                if(!exact.equals(runtime.reviewedSharedWorkResult(exact.ref().taskId(),exact.ref().resultDigest())))throw new SecurityException("selected_work_result_changed");
+                runOnUiThread(()->{
+                    if(!sharedWorkCurrent(review)||!project.equals(owner.project)||owner.pendingReviewedSources!=prior||!pendingId.equals(owner.pendingSourceId))return;
+                    owner.selectReviewedSources(merged);session.save(this);
+                    boolean saved=session.persistenceIssue.isEmpty();
+                    if(!saved){
+                        owner.pendingReviewedSources=prior;owner.pendingSourceId=pendingId;owner.pendingSourceName=pendingName;owner.savedReviewedContinuation=priorContinuation;
+                    }else session.clearReviewedContext(owner);
+                    render();composer.requestFocus();notice(saved?"Original Work result attached. Ask your next question when ready.":"Could not save your selection. Previous attachments were kept.");
+                });
+            }catch(Exception failure){runOnUiThread(()->{if(alive&&chatStartup.attached()&&review.matches(session.conversation))notice("The exact result or another selected source changed. No attachments were replaced.");});}
         });
     }
     private void addLandingCharacter(){
@@ -1419,6 +1477,7 @@ public final class AssistantActivity extends Activity {
     }
     private void releaseAnswerSpeechUi(){
         if(answerSpeechTimeout!=null){audioUi.removeCallbacks(answerSpeechTimeout);answerSpeechTimeout=null;}
+        if(nativeReadbackSourceCheck!=null){audioUi.removeCallbacks(nativeReadbackSourceCheck);nativeReadbackSourceCheck=null;}
         answerAudioLabel(answerSpeechButton,false);answerSpeechButton=null;
     }
     private void stopAnswerSpeech(){
@@ -1444,8 +1503,9 @@ public final class AssistantActivity extends Activity {
             default: notice("Answer playback could not be verified.");break;
         }
     }
-    /** Explicit experimental generic speech; no microphone, system TTS,
-     * Character identity, network or implicit recognition admission. */
+    /** Explicit synthesis-only native speech. A current reviewed canonical
+     * source can be selected for this answer; no microphone/system TTS,
+     * character speaker qualification, network or recognition admission. */
     private void requestNativeReadback(AssistantConversation owner,AssistantConversation.Message message,TextView button){
         if(!message.readableResponse()){
             notice("A settled readable response is required.");return;
@@ -1458,6 +1518,7 @@ public final class AssistantActivity extends Activity {
         try{language=VoiceReplyPolicy.language(tag);}catch(IllegalArgumentException invalid){notice("Invalid speech language.");return;}
         if(!java.util.Set.of("en","fr","de","ja").contains(language)){notice("Experimental native speech currently admits English, French, German and Japanese kana.");return;}
         final long revision=owner.revision;
+        final String originalProject=owner.project,originalConversation=owner.id;
         final String original=message.text;
         // Never speak structured action payloads or code. Keep the actual
         // human-readable text, without inventing a summary or changing content.
@@ -1466,30 +1527,41 @@ public final class AssistantActivity extends Activity {
         if(content.getBytes(StandardCharsets.UTF_8).length>16384){notice("This answer exceeds the experimental native speech turn extent. Nothing was truncated.");return;}
         stopAnswerSpeech();
         Object clip=ElysiumOverlayService.selectedReadbackClip();
+        ElysiumVoiceCandidate selectedSource=NativeConversationVoiceSource.current(owner);
+        boolean sourceWithdrawn=NativeConversationVoiceSource.requiresReview(owner);
         ControlCognitionRuntime.ReadingPin readingPin="ja".equals(language)?ControlCognitionRuntime.selectedReadingPin(this):null;
         android.widget.CheckBox readingChoice=readingPin==null?null:new android.widget.CheckBox(this);
         if(readingChoice!=null){
             readingChoice.setText("Use selected source-bound lexeme readings (unaccepted)");
             readingChoice.setChecked(false);
         }
+        android.widget.CheckBox sourceChoice=selectedSource==null?null:new android.widget.CheckBox(this);
+        if(sourceChoice!=null){sourceChoice.setText("Use reviewed source: "+selectedSource.label());sourceChoice.setChecked(true);}
         var builder=new AlertDialog.Builder(this).setTitle("Experimental native readback")
-            .setMessage("Use the local generic synthesizer for this answer? This is not a Character voice. Unfamiliar words use approximate pronunciation rules and may sound wrong. Intelligibility is not independently qualified. Code and structured action payloads are omitted. No microphone or system speech service is used."+
+            .setMessage((sourceChoice!=null?"Read using the exact current reviewed source, or uncheck it to explicitly use generic synthesis. ":sourceWithdrawn?"The earlier selected source was withdrawn. Reading now explicitly uses generic synthesis only. ":"Use the local generic synthesizer for this answer? ")+"Character voice fidelity and intelligibility are not independently qualified. Unfamiliar words may sound wrong. Code and structured action payloads are omitted. No microphone or system speech service is used."+
                 ("ja".equals(language)?" Japanese uses explicit kana pronunciation; unacquired kanji readings are refused, not guessed.":
                     "de".equals(language)?" German uses unqualified spelling-to-sound approximation.":"")+
                 (clip==null?"":" Read with clip also plays the selected authored motion once against delivered speech frames. It does not infer lip movements."))
             .setNegativeButton("Cancel",null);
-        if(readingChoice!=null)builder.setView(readingChoice);
+        if(readingChoice!=null||sourceChoice!=null){
+            LinearLayout options=DesignSystem.vertical(this);
+            if(sourceChoice!=null)options.addView(sourceChoice);if(readingChoice!=null)options.addView(readingChoice);builder.setView(options);
+        }
         java.util.function.BiConsumer<android.content.DialogInterface,Object> approved=(dialog,chosen)->{
             if(nativeReadbackConsent!=dialog)return;
             nativeReadbackConsent=null;
-            if(!alive||session.conversation!=owner||owner.revision!=revision||!owner.messages.contains(message)
+            if(!alive||session.conversation!=owner||owner.revision!=revision||!originalProject.equals(owner.project)||!originalConversation.equals(owner.id)||!owner.messages.contains(message)
                 ||!original.equals(message.text)||!message.readableResponse()||!tag.equals(VoiceLanguageSettings.locale(this))
                 ||dictationAttempt.active()!=null||dictationPermissionPending||VoiceDialogueService.active!=null)return;
             if(chosen!=null&&ElysiumOverlayService.selectedReadbackClip()!=chosen){
                 notice("Selected clip changed or became unavailable. Nothing was played.");return;
             }
+            ElysiumVoiceCandidate approvedSource=sourceChoice!=null&&sourceChoice.isChecked()?selectedSource:null;
+            if(approvedSource!=null&&!NativeConversationVoiceSource.matchesSelection(owner,approvedSource)){
+                notice("Selected voice source changed or was withdrawn. Nothing was played.");return;
+            }
             beginNativeReadback(owner,message,button,revision,content,language,chosen,
-                readingChoice!=null&&readingChoice.isChecked()?readingPin:null);
+                readingChoice!=null&&readingChoice.isChecked()?readingPin:null,approvedSource);
         };
         builder.setPositiveButton("Read aloud",(d,w)->approved.accept(d,null));
         if(clip!=null)builder.setNeutralButton("Read with clip",(d,w)->approved.accept(d,clip));
@@ -1499,10 +1571,12 @@ public final class AssistantActivity extends Activity {
         prompt.show();
     }
     private void beginNativeReadback(AssistantConversation owner,AssistantConversation.Message message,TextView button,
-            long revision,String content,String language,Object clip,ControlCognitionRuntime.ReadingPin readingPin){
+            long revision,String content,String language,Object clip,ControlCognitionRuntime.ReadingPin readingPin,ElysiumVoiceCandidate approvedSource){
         String token=answerSpeech.begin(owner,message,revision);
+        String originalProject=owner.project,originalConversation=owner.id;
         try{
-            NativeVoiceRuntime created=NativeVoiceControl.readback(this,readingPin,new NativeVoiceRuntime.Listener(){
+            if(approvedSource!=null&&!NativeConversationVoiceSource.matchesSelection(owner,approvedSource))throw new SecurityException("selected source withdrawn");
+            NativeVoiceRuntime created=NativeVoiceControl.readback(this,readingPin,approvedSource,new NativeVoiceRuntime.Listener(){
                 @Override public void recognized(long epoch,NativeVoiceRuntime.Recognition result){/* No input path. */}
                 @Override public void changed(NativeVoiceRuntime.Status status){
                     if(!alive||!answerSpeech.current(token)||!answerSpeech.belongsTo(session.conversation,session.conversation.revision))return;
@@ -1521,13 +1595,25 @@ public final class AssistantActivity extends Activity {
                 }
             });
             nativeReadback=created;
-            created.selectVoice("asterion.experimental.formant",true);
+            created.selectVoice(approvedSource==null?"asterion.experimental.formant":approvedSource.voice(),true);
             long turn=created.speak(content,language);
             if(clip!=null){
                 unlinkReadbackClip=ElysiumOverlayService.linkReadback(clip,created,turn);
                 if(unlinkReadbackClip==null){stopAnswerSpeech();notice("The selected clip could not start. Readback stopped.");return;}
             }
             answerSpeechButton=button;answerAudioLabel(button,true);
+            if(approvedSource!=null){
+                // Even if PCM were already buffered, withdrawal of the exact
+                // source or presentation stops this readback rather than
+                // leaving a generic or obsolete Character speaking.
+                nativeReadbackSourceCheck=new Runnable(){public void run(){
+                    if(!answerSpeech.current(token))return;
+                    if(!alive||session.conversation!=owner||owner.revision!=revision||!originalProject.equals(owner.project)||!originalConversation.equals(owner.id)||
+                        !NativeConversationVoiceSource.matchesSelection(owner,approvedSource)){stopAnswerSpeech();notice("Reviewed voice source changed. Readback stopped.");return;}
+                    if(!audioUi.postDelayed(this,500)){stopAnswerSpeech();notice("Readback source monitoring unavailable.");}
+                }};
+                if(!audioUi.post(nativeReadbackSourceCheck)){stopAnswerSpeech();notice("Readback source monitoring unavailable.");return;}
+            }
             answerSpeechTimeout=()->{if(answerSpeech.current(token)){stopAnswerSpeech();notice("Experimental readback timed out.");}};
             if(!audioUi.postDelayed(answerSpeechTimeout,420_000L)){stopAnswerSpeech();notice("Readback monitoring unavailable.");return;}
             notice("Generating local experimental speech.");
@@ -1538,7 +1624,7 @@ public final class AssistantActivity extends Activity {
     private void readAnswer(AssistantConversation owner,AssistantConversation.Message message,TextView button){
         if(!alive||session.conversation!=owner||!owner.messages.contains(message)||!message.readableResponse())return;
         if(answerSpeech.isFor(owner,message)){stopAnswerSpeech();notice("Playback stop requested.");return;}
-        if(speech==null){requestNativeReadback(owner,message,button);return;}
+        if(speech==null||NativeConversationVoiceSource.current(owner)!=null||NativeConversationVoiceSource.requiresReview(owner)){requestNativeReadback(owner,message,button);return;}
         if(!speechReady){notice("Speech is not ready on this device.");return;}
         if(dictationAttempt.active()!=null||dictationPermissionPending){notice("Finish dictating before reading an answer.");return;}
         if(VoiceDialogueService.active!=null){notice("Stop the live voice session before reading this answer aloud.");return;}
@@ -2063,7 +2149,7 @@ public final class AssistantActivity extends Activity {
     private void chooseImage(){
         if(!idle())return;
         try{
-            openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*","application/pdf",ControlOfficeSourceProjection.PPTX,ControlOfficeSourceProjection.DOCX}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
+            openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*","application/pdf",ControlOfficeSourceProjection.PPTX,ControlOfficeSourceProjection.DOCX,ControlOfficeSourceProjection.XLSX}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
                 .addCategory(Intent.CATEGORY_OPENABLE));
         }catch(Exception unavailable){notice("Image picker unavailable.");}
     }
@@ -2638,7 +2724,7 @@ public final class AssistantActivity extends Activity {
         if(data.getData()!=null)selected.add(data.getData());if(selected.isEmpty()){sourceIntake.cancel(attempt);return;}
         if(attempt.kind==AssistantSourceIntake.Kind.IMAGE&&selected.size()>1){
             if(selected.size()>8){sourceIntake.cancel(attempt);notice("Select a smaller set for this on-device comparison, then add another set if needed.");return;}
-            for(android.net.Uri item:selected){String mime=getContentResolver().getType(item);if(mime==null||!(mime.startsWith("image/")||mime.startsWith("video/")||"application/pdf".equals(mime)||ControlOfficeSourceProjection.visualSupports(mime))||!hasSourceDocumentGrant(item)){sourceIntake.cancel(attempt);notice("Select readable images, recordings, PDF, Word or PowerPoint originals for the same source comparison.");return;}}
+            for(android.net.Uri item:selected){String mime=getContentResolver().getType(item);if(mime==null||!(mime.startsWith("image/")||mime.startsWith("video/")||"application/pdf".equals(mime)||ControlOfficeSourceProjection.ordinaryDocumentSupports(mime))||!hasSourceDocumentGrant(item)){sourceIntake.cancel(attempt);notice("Select readable images, recordings, PDF, Word, Excel or PowerPoint originals for the same source comparison.");return;}}
             if(!sourceIntake.enterReview(attempt,session.conversation,alive&&!session.busy())){notice("Source selection expired. Nothing was sent.");return;}
             reviewMultipleVisualSources(attempt,java.util.List.copyOf(selected));return;
         }
@@ -2648,7 +2734,7 @@ public final class AssistantActivity extends Activity {
             notice("Source not opened. The original conversation or document grant changed.");return;
         }
         switch(attempt.kind){
-            case IMAGE: String mime=getContentResolver().getType(uri);if(mime!=null&&mime.startsWith("video/"))reviewRecordingSource(attempt,uri);else if("application/pdf".equals(mime)||ControlOfficeSourceProjection.visualSupports(mime))reviewVisualPdfSource(attempt,uri);else reviewImageSource(attempt,uri);break;
+            case IMAGE: String mime=getContentResolver().getType(uri);if(mime!=null&&mime.startsWith("video/"))reviewRecordingSource(attempt,uri);else if("application/pdf".equals(mime)||ControlOfficeSourceProjection.ordinaryDocumentSupports(mime))reviewVisualPdfSource(attempt,uri);else reviewImageSource(attempt,uri);break;
             case PDF: reviewPdfSource(attempt,uri);break;
             case TEXT: reviewProjectTextSource(attempt,uri);break;
         }
@@ -2691,12 +2777,12 @@ public final class AssistantActivity extends Activity {
         }));review.show();
     }
     private void reviewVisualPdfSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
-        String mime=getContentResolver().getType(uri);boolean office=ControlOfficeSourceProjection.visualSupports(mime),docx=ControlOfficeSourceProjection.DOCX.equals(mime);
+        String mime=getContentResolver().getType(uri);boolean office=ControlOfficeSourceProjection.ordinaryDocumentSupports(mime),docx=ControlOfficeSourceProjection.DOCX.equals(mime),xlsx=ControlOfficeSourceProjection.XLSX.equals(mime);
         EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
-        if(question.length()==0)question.setText("What do the important figures, text and visual relationships in this document mean?");
+        if(question.length()==0)question.setText(xlsx?"What do the original worksheet records and formulas tell us?":"What do the important figures, text and visual relationships in this document mean?");
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label(docx?"Control reads the selected Word document’s actual main-body text and internal embedded pictures, with exact original XML drawing and paragraph identities. It does not render full pages or claim page layout, external linked images or every unsupported object. Ask about the figures and their source context.":office?"Control reads the selected PowerPoint’s actual ordered slide element composition, declared shape transforms and internal raster pictures. Ask about a slide or figure to focus analysis. Exact picture relationships are preserved; full-slide rendering, animation and unsupported media are not established. Only this selected file is used; history can retain derived answer/evidence, not the original archive.":"Control renders relevant pages in the local isolated PDF worker and analyzes their actual grayscale visuals and original text geometry when available. Ask about a figure or page to focus the analysis. Only this selected file is used; history can retain derived answer/evidence, not the original PDF.",14,DesignSystem.MUTED,false));fields.addView(question);
-        AlertDialog review=new AlertDialog.Builder(this).setTitle(docx?"Ask about the selected Word document":office?"Ask about the selected PowerPoint":"Ask about the selected PDF").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
+        fields.addView(label(xlsx?"Control reads the selected Excel workbook’s exact worksheet cells and original formula text. Saved caches and independently derived pure native formula results are distinct; no sheet rendering, macro execution or external link retrieval. Ask about the relevant records or formulas.":docx?"Control reads the selected Word document’s actual main-body text and internal embedded pictures, with exact original XML drawing and paragraph identities. It does not render full pages or claim page layout, external linked images or every unsupported object. Ask about the figures and their source context.":office?"Control reads the selected PowerPoint’s actual ordered slide element composition, declared shape transforms and internal raster pictures. Ask about a slide or figure to focus analysis. Exact picture relationships are preserved; full-slide rendering, animation and unsupported media are not established. Only this selected file is used; history can retain derived answer/evidence, not the original archive.":"Control renders relevant pages in the local isolated PDF worker and analyzes their actual grayscale visuals and original text geometry when available. Ask about a figure or page to focus the analysis. Only this selected file is used; history can retain derived answer/evidence, not the original PDF.",14,DesignSystem.MUTED,false));fields.addView(question);
+        AlertDialog review=new AlertDialog.Builder(this).setTitle(xlsx?"Ask about the selected Excel workbook":docx?"Ask about the selected Word document":office?"Ask about the selected PowerPoint":"Ask about the selected PDF").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
         review.setOnDismissListener(d->sourceIntake.cancel(attempt));
         review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String prompt=question.getText().toString().strip();if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>8192){question.setError("Enter a question up to 8192 UTF-8 bytes");return;}

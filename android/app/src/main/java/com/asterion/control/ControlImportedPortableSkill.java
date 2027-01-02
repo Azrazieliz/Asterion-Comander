@@ -73,6 +73,21 @@ final class ControlImportedPortableSkill {
         JSONObject receipt=store.apply("source.put",source,"project:"+review.project);if(!Boolean.TRUE.equals(receipt.opt("committed")))throw new SecurityException("Private capsule retention not committed");JSONObject retained=store.sourceSnapshot(root);JSONObject selected=choice(retained,review.project);current(store,selected);return new JSONObject().put("candidate",selected).put("receipt",receipt).put("alreadyRetained",false);
     }
     static String verifyDeletionSelection(ControlCognitiveStore store,JSONObject selected)throws Exception{return current(store,selected).choice.getString("sourceRoot");}
+    /** Separate owner review for copying the exact retained source to the
+     * existing paired Skill Studio. The local import never grants this. */
+    static JSONObject registryDraftReview(ControlCognitiveStore store,JSONObject selected,String pairing)throws Exception{
+        return registryDraftReview(current(store,selected),pairing);
+    }
+    private static JSONObject registryDraftReview(Candidate candidate,String pairing)throws Exception{
+        if(!NexusLibraryProtocol.sha(pairing))throw new SecurityException("Current exact paired worker required");
+        JSONObject c=candidate.choice;String skill=c.getString("skillDigest"),id="native:skill-"+skill.substring(0,16);
+        JSONObject reviewed=new JSONObject().put("schema","asterion.control.private-portable-registry-draft-review/1").put("candidate",c).put("pairingScope",pairing).put("registrySkillId",id).put("expectedVersion",0).put("localOriginalArtifactSha256",c.getString("artifactSha256")).put("nativeCapsuleDigest",skill)
+            .put("embeddedOriginalSourceWillBeCopiedToCurrentPairedWorker",true).put("separateRegistryOwnerApprovalRequired",true).put("activationAuthorized",false).put("executionAuthorized",false).put("publicPublicationAuthorized",false).put("independentQualificationEstablished",false);
+        return reviewed.put("reviewDigest",digest(reviewed));
+    }
+    static String exactRegistryDraftSource(ControlCognitiveStore store,JSONObject reviewed,String pairing)throws Exception{
+        Candidate selected=current(store,reviewed.getJSONObject("candidate"));if(!digest(registryDraftReview(selected,pairing)).equals(digest(reviewed)))throw new SecurityException("The selected source or paired registry draft review changed");return selected.raw;
+    }
     /** New inputs and an exact candidate are separately reviewed for an
      * isolated trial. This neither adopts the candidate as intelligence nor
      * assumes its embedded historical examples were independently qualified. */

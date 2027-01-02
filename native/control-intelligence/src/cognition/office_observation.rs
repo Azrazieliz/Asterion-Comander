@@ -9,6 +9,7 @@ use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::
 #[path="office_observation/formula_graph.rs"]mod formula_graph;
 #[path="office_observation/slide_composition.rs"]mod slide_composition;
 #[path="office_observation/docx_rasters.rs"]mod docx_rasters;
+#[path="office_observation/docx_edit.rs"]mod docx_edit;
 use xml::{Tree,local};
 const SHEET:&str="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const PRESENTATION:&str="http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -138,6 +139,7 @@ pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if mime=="application/vnd.openxmlformats-officedocument.wordprocessingml.document"&&q["operation"]=="cognition.integration.office.observe"&&q["includeEmbeddedRasterSources"]==true{
   let embedded=docx_rasters::observe(&package,&mut budget,cancel)?;
   return Ok(json!({"schema":"asterion.control.conventional-office-observation/1","state":"observed","originalSource":original_source,"originalSha256":sha,"mime":mime,"actualPartCount":package.len(),"model":{"kind":"document","actualOriginalEmbeddedRasterSources":embedded},"externalRetrievalPerformed":false,"externalEffectsAuthorized":false,"fullPackageInterpretationEstablished":false}));}
+ if mime=="application/vnd.openxmlformats-officedocument.wordprocessingml.document"{return docx_edit::execute(q,&mut package,&mut budget,cancel);}
  let mut before=model(&package,mime,false)?;
  let formula_requested=matches!(q["operation"].as_str(),Some("cognition.integration.office.observe"|"cognition.integration.office.analyze"|"cognition.integration.office.report"));
  let has_formulas=before["worksheets"].as_array().into_iter().flatten().flat_map(|sheet|sheet["cells"].as_array().into_iter().flatten()).any(|cell|cell["formula"].is_string());

@@ -285,7 +285,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private boolean runDialogue(long turn,long token,NativeVoiceRuntime.Dialogue.Reply reply,String input,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,
                                 String acousticRevision,JSONObject interruption,NativeVoiceRuntime.Recognition accepted,boolean resume){
         try{pending=work.submit(()->{
-            String answer=null,nativeLocale="",expression=null,objectiveState="",progressiveFinal=null,failureReason="visual_meaning_unresolved";JSONObject presencePlan=null,acousticClarification=null,frontier=null;boolean waiting=false,fulfilled=false,continuationDelivery=false;
+            String answer=null,nativeLocale="",expression=null,objectiveState="",contextualNote="",progressiveFinal=null,failureReason="visual_meaning_unresolved";JSONObject presencePlan=null,acousticClarification=null,frontier=null;boolean waiting=false,fulfilled=false,continuationDelivery=false;
             BooleanSupplier stop=()->closed||dialogueGeneration.get()!=token||!lease.current();
             java.util.function.Consumer<ElysiumScreenUnderstanding.ProgressPresentation> observer=actual->post(()->{
                 if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
@@ -314,7 +314,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 }
                 if(stop.getAsBoolean())return;
                 if(result!=null){
-                    ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);objectiveState=shown.completionLabel();fulfilled=shown.objectiveComplete();if(result.optJSONObject("actualResumedLiveObservationRevision")!=null)objectiveState+=(objectiveState.isBlank()?"":" · ")+"Re-evaluated the original question using the newer authorized preview.";if(AssistantNativeSpeech.distinctConditionalAcousticMeaning(result))objectiveState+=(objectiveState.isBlank()?"":" · ")+"Distinct conditional acoustic readings; answering the accepted transcript.";
+                    ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);objectiveState=shown.completionLabel();contextualNote=ElysiumScreenUnderstanding.contextualPreviewNote(result);if(!contextualNote.isBlank())objectiveState+=(objectiveState.isBlank()?"":" · ")+contextualNote;fulfilled=shown.objectiveComplete();if(result.optJSONObject("actualResumedLiveObservationRevision")!=null)objectiveState+=(objectiveState.isBlank()?"":" · ")+"Re-evaluated the original question using the newer authorized preview.";if(AssistantNativeSpeech.distinctConditionalAcousticMeaning(result))objectiveState+=(objectiveState.isBlank()?"":" · ")+"Distinct conditional acoustic readings; answering the accepted transcript.";
                     waiting="suspended".equals(result.optString("state"));
                     if(waiting){
                         ElysiumScreenUnderstanding.ProgressPresentation actual=lease.pendingPresentation();
@@ -349,7 +349,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
             catch(Exception unavailable){failureReason="native_dialogue_transport_unavailable";waiting=lease.resumeAvailable();}
             if(!"visual_meaning_unresolved".equals(failureReason)){answer=null;fulfilled=false;expression=null;progressiveFinal=null;presencePlan=null;frontier=null;acousticClarification=null;continuationDelivery=false;}
             if(waiting&&answer==null){ElysiumScreenUnderstanding.ProgressPresentation retained=lease.resumableFailurePresentation();if(retained!=null&&!retained.nativePreview().isBlank())answer=retained.nativePreview();}
-            String exact=answer,exactLocale=nativeLocale,exactExpression=expression,exactObjectiveState=objectiveState,exactProgressiveFinal=progressiveFinal,exactFailure=failureReason;JSONObject exactPresence=presencePlan,exactAcousticClarification=acousticClarification,exactFrontier=frontier;
+            String exact=answer,exactLocale=nativeLocale,exactExpression=expression,exactObjectiveState=objectiveState,exactContextualNote=contextualNote,exactProgressiveFinal=progressiveFinal,exactFailure=failureReason;JSONObject exactPresence=presencePlan,exactAcousticClarification=acousticClarification,exactFrontier=frontier;
             boolean paused=waiting,exactFulfilled=fulfilled,exactContinuationDelivery=continuationDelivery;
             post(()->{
                 if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
@@ -366,7 +366,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 }
                 pausedReply=null;view.resumable(false);
                 if(!VoiceReplyPolicy.hasSpeechText(exact)){reply.failed(exactFailure);return;}
-                view.reply(exact);if(exactAcousticClarification!=null)lease.recordPresentedAcousticClarification(exactAcousticClarification,exact);if(exactFrontier!=null)lease.recordPresentedSemanticFrontier(exactFrontier,exact);
+                view.reply(exact+(exactContextualNote.isBlank()?"":"\n\n"+exactContextualNote));if(exactAcousticClarification!=null)lease.recordPresentedAcousticClarification(exactAcousticClarification,exact);if(exactFrontier!=null)lease.recordPresentedSemanticFrontier(exactFrontier,exact);
                 if(!exactObjectiveState.isBlank())view.state(exactObjectiveState);view.presencePlan(exactPresence);
                 continuationDeliveryEpoch=exactContinuationDelivery?turn:0;
                 reply.completeProgressive(exact,exactLocale,exactExpression,exactFulfilled,exactProgressiveFinal);

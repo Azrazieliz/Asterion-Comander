@@ -41,7 +41,7 @@ public final class Handler {
     public Handler(Looper ignored){}
     public boolean post(Runnable action){return Looper.dispatch(action);}
 }''')
-    classes=['BrowserSiteBoundary','BrowserFilterBundle','BrowserNetworkRules','BrowserCosmeticFilters',
+    classes=['BrowserSiteBoundary','BrowserFilterBundle','BrowserNetworkRules','BrowserCosmeticFilters','BrowserProceduralCosmeticFilters','BrowserProceduralCosmeticScript',
              'BrowserFilterCacheStore','BrowserOwnerSiteRules','BrowserProtection','BrowserNavigationPolicy','TorAddressPolicy','TorRoutePolicy']
     cases=['BrowserOfflineShieldTest','BrowserHostIndexTest','BrowserFilterBundleTest','BrowserNetworkRulesTest',
            'BrowserFilterCacheStoreTest','BrowserCosmeticFiltersTest','BrowserOwnerSiteRulesTest','BrowserNavigationPolicyTest']

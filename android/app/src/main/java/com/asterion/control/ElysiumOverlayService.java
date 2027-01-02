@@ -222,6 +222,17 @@ public final class ElysiumOverlayService extends Service {
         if(Looper.myLooper()!=Looper.getMainLooper()||!isRunning())return;
         current.get().floating.disarmContext();
     }
+    /** Exact displayed primary Character source, not a worker manifestation
+     * or a new grant. The owner may explicitly reuse its remembered voice in
+     * canonical foreground speech; identity and display lifetime travel with it. */
+    static ElysiumFloatingCharacter.ReviewedPresentation reviewedReadbackCharacter(){
+        if(!canReceiveCharacter())return null;
+        ElysiumOverlayService service=current.get();if(service.passive||service.settings.getBoolean("quiet",false))return null;
+        ElysiumFloatingCharacter.ReviewedPresentation shown=service.floating.reviewPresentation();
+        if(shown==null)return null;
+        return new ElysiumFloatingCharacter.ReviewedPresentation(shown.namespace(),shown.identity(),shown.revision(),shown.representation(),shown.form(),shown.displayName(),
+            ()->current.get()==service&&shown.current().getAsBoolean()&&!service.settings.getBoolean("quiet",false)&&!service.settings.getBoolean("passive",false)&&service.settings.getBoolean("visible",false));
+    }
     static Object selectedReadbackClip(){
         try{
             if(!canReceiveCharacter())return null;
@@ -902,6 +913,12 @@ public final class ElysiumOverlayService extends Service {
             session.pauseForSourceChange();java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
             labels.add("Input language · "+java.util.Locale.forLanguageTag(session.selectedInputLanguage()).getDisplayName());actions.add(()->chooseForegroundInputLanguage(ticket,lease,session,state::setText));
             if(lease.anchoredForeground()){if(lease.hasVisualObservation()){labels.add("Remove current screen observation");actions.add(()->{lease.detachVisualObservation();state.setText("Screen observation removed. The same foreground conversation remains available.");});}else if(lease.hasCameraPhoto()){labels.add("Remove reviewed camera photo");actions.add(()->{lease.detachCameraPhoto();state.setText("Camera photo removed.");});labels.add("Replace reviewed camera photo");actions.add(()->requestCameraPhoto(ticket,lease,""));}else{labels.add("Attach current authorized screen preview");actions.add(()->attachVisualToForeground(ticket,lease,session,state::setText));labels.add("Take a camera photo");actions.add(()->requestCameraPhoto(ticket,lease,""));}}
+            if(lease.hasVisualObservation()){
+                boolean enabled=lease.contextualPreviewTurns();
+                labels.add(enabled?"Stop automatic contextual previews":"Observe current published screen on ordinary turns");actions.add(()->{
+                    if(lease.contextualPreviewTurns(!enabled))state.setText(enabled?"Automatic contextual previews stopped; earlier reviewed evidence remains in this conversation.":"Contextual previews enabled for this conversation only. Uses existing accepted voice-window frames, with no background capture.");
+                });
+            }
             labels.add(session.sourceCandidateCurrent()?"Replace source-fitted generic voice candidate":"Select source-fitted generic voice candidate");
             actions.add(()->{
                 java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&lease.current()&&translationVisible();
@@ -970,7 +987,7 @@ public final class ElysiumOverlayService extends Service {
         question.setHint(lease.hasVisualObservation()||lease.hasCameraPhoto()?"What would you like to understand about this image?":"What would you like to discuss?");
         question.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         android.app.AlertDialog dialog=translationDialog().setTitle(lease.hasVisualObservation()?"Ask Elysium about the visual screen":"Talk with Elysium")
-            .setMessage(lease.hasCameraPhoto()?"Uses the owner-reviewed still camera photo. When its bounded original decoded working image is retained, follow-up questions can obtain additional local observations. It is not a live feed or proof of scene truth; no new capture or action occurs.":lease.hasVisualObservation()?"Uses the frozen, consented screen preview and Control’s local intelligence. With history reuse enabled, prior ordinary owner statements and eligible assistant replies from the selected Control conversation may be read as attributed text; replies are not verified facts. An explicit current-screen or comparison question uses one later preview within the same active consent session. Existing separately enabled pixel-change tracking may contribute bounded aggregate intervals only while its visible grant remains active. Nothing is saved or sent; no action is performed.":"Uses the same local Control intelligence and this foreground conversation without opening a screen, camera or microphone. History reuse can provide prior ordinary statements and eligible assistant replies from the selected Control conversation, not verified claims; no previous sensor or action authority is imported. Nothing is saved or sent; no action is performed.")
+            .setMessage(lease.hasCameraPhoto()?"Uses the owner-reviewed still camera photo. When its bounded original decoded working image is retained, follow-up questions can obtain additional local observations. It is not a live feed or proof of scene truth; no new capture or action occurs.":lease.hasVisualObservation()?"Uses the frozen, consented screen preview and Control’s local intelligence. With history reuse enabled, prior ordinary owner statements and eligible assistant replies from the selected Control conversation may be read as attributed text; replies are not verified facts. An explicit current-screen or comparison question uses one later preview within the same active consent session. "+(lease.contextualPreviewTurns()?"Contextual previews are enabled for ordinary submitted turns: existing published frames only, no idle/background capture. ":"You can enable contextual previews for ordinary turns in Dialogue sources. ")+"Existing separately enabled pixel-change tracking may contribute bounded aggregate intervals only while its visible grant remains active. Nothing is saved or sent; no action is performed.":"Uses the same local Control intelligence and this foreground conversation without opening a screen, camera or microphone. History reuse can provide prior ordinary statements and eligible assistant replies from the selected Control conversation, not verified claims; no previous sensor or action authority is imported. Nothing is saved or sent; no action is performed.")
             .setView(question).setNegativeButton("Cancel",null).setNeutralButton("Dialogue sources…",null).setPositiveButton("Ask",(d,i)->{
                 String prompt=question.getText().toString().strip();if(!prompt.isEmpty())reasonVisualScreen(ticket,lease,prompt);
             }).create();
@@ -1001,6 +1018,13 @@ public final class ElysiumOverlayService extends Service {
                         });
                     });
                 }
+            }
+            if(lease.hasVisualObservation()){
+                boolean enabled=lease.contextualPreviewTurns();
+                labels.add(enabled?"Stop automatic contextual previews":"Observe current published screen on ordinary turns");actions.add(()->{
+                    if(!valid.getAsBoolean())return;String draft=question.getText().toString();
+                    if(lease.contextualPreviewTurns(!enabled))questionVisualScreen(ticket,lease,draft);
+                });
             }
             labels.add(lease.hasCharacterKnowledge()?"Replace character Knowledge text":"Select character Knowledge text");
             actions.add(()->chooseCharacterKnowledge(ticket,lease,()->Toast.makeText(this,"Character Knowledge attached to this dialogue.",Toast.LENGTH_SHORT).show()));
@@ -1082,6 +1106,7 @@ public final class ElysiumOverlayService extends Service {
                 nativeFrontier=!suspended&&shown!=null&&!shown.exactActionProposal()?ElysiumScreenUnderstanding.semanticFrontierPrompt(result):null;
                 if(nativeFrontier!=null)answer=nativeFrontier.getString("exactPrompt");
                 if(shown!=null&&!shown.objectiveComplete()&&!shown.completionLabel().isBlank())answer+="\n\n"+shown.completionLabel()+".";
+                String contextualNote=ElysiumScreenUnderstanding.contextualPreviewNote(result);if(!contextualNote.isBlank()&&answer!=null)answer+="\n\n"+contextualNote;
                 if(result!=null&&result.optJSONObject("actualResumedLiveObservationRevision")!=null)answer+="\n\nI re-evaluated the original question using the newer authorized preview rather than replaying the old analysis.";
                 if((suspended||result==null)&&lease.resumeAvailable()){
                     ElysiumScreenUnderstanding.ProgressPresentation retained=lease.resumableFailurePresentation();

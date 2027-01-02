@@ -26,7 +26,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * EasyList and EasyPrivacy over HTTPS after activating a verified local pair.
  * Scoped hostname and URL rules and a
  * bounded domain-scoped cosmetic CSS subset are enforced by the same subscription.
- * Unsupported ABP procedures/scriptlets, in-stream ads and opaque
+ * Literal-text domain-scoped procedures use a fixed local interpreter.
+ * Unsupported other procedures/scriptlets, in-stream ads and opaque
  * service-worker traffic are NOT represented as blocked.
  * Report actual intercepted requests only; hidden elements are not counted as
  * network requests.
@@ -106,22 +107,25 @@ final class BrowserProtection {
         final String digest;
         final BrowserNetworkRules.Book network;
         final BrowserCosmeticFilters.Book cosmetic;
+        final BrowserProceduralCosmeticFilters.Book procedural;
         Rules(Origin origin,long easyListVersion,long easyPrivacyVersion,long domainVersion,long updated,String digest,Builder input){
             this.origin=origin;this.version=Math.min(easyListVersion,easyPrivacyVersion);this.easyListVersion=easyListVersion;this.easyPrivacyVersion=easyPrivacyVersion;this.domainVersion=domainVersion;this.updated=updated;this.digest=digest;
-            network=input.network.build();cosmetic=input.cosmetics.build();
+            network=input.network.build();cosmetic=input.cosmetics.build();procedural=input.procedural.build();
         }
     }
     private static final class Builder {
         final BrowserNetworkRules.Builder network;
         final BrowserCosmeticFilters.Builder cosmetics;
+        final BrowserProceduralCosmeticFilters.Builder procedural;
         int parsed=0;
         Builder(BrowserSiteBoundary sites){
             network=new BrowserNetworkRules.Builder(sites);cosmetics=new BrowserCosmeticFilters.Builder(sites);
+            procedural=new BrowserProceduralCosmeticFilters.Builder(sites);
         }
         void accept(String line) {
             String rule=line.trim();
             if(rule.startsWith("!")||rule.startsWith("["))return;
-            cosmetics.accept(rule);
+            cosmetics.accept(rule);procedural.accept(rule);
             if(network.accept(rule))parsed++;
         }
     }
@@ -201,6 +205,7 @@ final class BrowserProtection {
     boolean limited(){return !subscriptionsLoaded()||!sites.isLoaded()||active.get().domainVersion==0;}
     int domainRules(){return active.get().network.count()+SEED.size();}
     int subscriptionRules(){return active.get().network.count();}
+    int proceduralRules(){return active.get().procedural.count();}
     long lastUpdated(){return active.get().updated;}
     boolean recoveredSubscriptions(){return active.get().origin==Origin.RECOVERED;}
     String sourceDigest(){return active.get().digest;}
@@ -354,8 +359,9 @@ final class BrowserProtection {
     }
     /** Hide visual ad containers using the same verified filter subscriptions.
      * WebView has no browser-extension element-hiding API; safely inject only
-     * a bounded CSS subset, never remote JavaScript or second provider logic.
-     * Computing the matched CSS is off the UI thread and navigation-checked.
+     * safe CSS and a fixed declarative literal-text interpreter, never remote
+     * JavaScript or second provider logic. Matching is off the UI thread,
+     * delivery is batched and navigation-checked.
      */
     /** Cancel unfinished CSS deliveries on document replacement or closure. */
     void invalidateCosmetic(WebView view){
@@ -387,6 +393,7 @@ final class BrowserProtection {
         VISUAL.execute(()->{
             VisualJob job=work.requested;
             List<String> compiled=Collections.emptyList();
+            List<BrowserProceduralCosmeticFilters.Procedure> procedures=Collections.emptyList();
             boolean compiledSuccessfully=true;
             if(job!=null&&job.enabled&&target.get()!=null){
                 try{
@@ -394,9 +401,12 @@ final class BrowserProtection {
                     compiled=job.rules.cosmetic.cssBatchesForHost(host(job.page),
                         (exceptions&BrowserNetworkRules.GENERIC_HIDE)==0,
                         (exceptions&BrowserNetworkRules.SPECIFIC_HIDE)==0);
+                    if((exceptions&BrowserNetworkRules.SPECIFIC_HIDE)==0)
+                        procedures=job.rules.procedural.forHost(host(job.page));
                 }catch(RuntimeException invalid){compiledSuccessfully=false;}
             }
             final List<String> batches=compiled;
+            final List<BrowserProceduralCosmeticFilters.Procedure> textRules=procedures;
             final boolean ready=compiledSuccessfully;
             new Handler(Looper.getMainLooper()).post(()->{
                 WebView latestView=target.get();
@@ -414,13 +424,13 @@ final class BrowserProtection {
                 // result is empty or shielding is disabled. Never leave an
                 // observer restoring obsolete styles after a site allow.
                 String reset="(function(){var old=window."+VISUAL_KEY+";"+
-                    "if(old){if(old.observer)old.observer.disconnect();"+
+                    "if(old){if(old.observer)old.observer.disconnect();if(old.procCleanup)old.procCleanup();"+
                     "old.nodes.forEach(function(n){n.remove();});}"+
                     "var legacy=document.getElementById('asterion-cosmetic-shield-v1');"+
                     "if(legacy&&legacy.tagName==='STYLE'){if(legacy.__asterionObserver)legacy.__asterionObserver.disconnect();legacy.remove();}"+
-                    "window."+VISUAL_KEY+"={generation:"+generation+",nodes:[],observer:null};"+
+                    "window."+VISUAL_KEY+"={generation:"+generation+",nodes:[],observer:null,procCleanup:null};"+
                     "})();";
-                latestView.evaluateJavascript(reset,ignored->deliverCss(latestView,page,generation,observed,batches,0));
+                latestView.evaluateJavascript(reset,ignored->deliverCss(latestView,page,generation,observed,batches,textRules,0));
             });
         });
     }
@@ -433,12 +443,17 @@ final class BrowserProtection {
         VisualJob current=visualGenerations.get(view);
         if(current!=null&&current.id==generation)invalidateCosmetic(view);
     }
-    private void deliverCss(WebView view,String page,long generation,Rules observed,List<String> batches,int index){
+    private void deliverCss(WebView view,String page,long generation,Rules observed,List<String> batches,
+            List<BrowserProceduralCosmeticFilters.Procedure> textRules,int index){
         if(!visualCurrent(view,page,generation,observed)){
             forgetUnfinishedCss(view,generation);
             return;
         }
-        if(!enabled||isAllowedSite(page)||observed.network.documentAllowed(page)||index>=batches.size())return;
+        if(!enabled||isAllowedSite(page)||observed.network.documentAllowed(page))return;
+        if(index>=batches.size()){
+            deliverProcedural(view,page,generation,observed,textRules);
+            return;
+        }
         // A single sequential IPC chain avoids filling the renderer queue.
         // Every callback is tied to both document and rulebook generation.
         String js="(function(){var s=window."+VISUAL_KEY+";"+
@@ -456,7 +471,37 @@ final class BrowserProtection {
             "s.nodes.forEach(function(n){if(!n.isConnected)parent.appendChild(n);});observe();});observe();}"+
             "return true;})();";
         view.evaluateJavascript(js,result->{
-            if("true".equals(result))deliverCss(view,page,generation,observed,batches,index+1);
+            if("true".equals(result))deliverCss(view,page,generation,observed,batches,textRules,index+1);
+            else if(visualCurrent(view,page,generation,observed))invalidateCosmetic(view);
+        });
+    }
+    private void deliverProcedural(WebView view,String page,long generation,Rules observed,
+            List<BrowserProceduralCosmeticFilters.Procedure> rules){
+        if(rules.isEmpty()||!visualCurrent(view,page,generation,observed))return;
+        deliverProceduralBatch(view,page,generation,observed,rules,0);
+    }
+    private void deliverProceduralBatch(WebView view,String page,long generation,Rules observed,
+            List<BrowserProceduralCosmeticFilters.Procedure> rules,int index){
+        if(index>=rules.size()||!visualCurrent(view,page,generation,observed))return;
+        // Only native fixed code executes. Subscription literals/selectors
+        // travel as JSON string data. Bound each IPC, not total applicable
+        // procedures; subsequent batches append into the same owned observer.
+        StringBuilder json=new StringBuilder("[");
+        int next=index;
+        while(next<rules.size()){
+            var rule=rules.get(next);
+            String entry="["+JSONObject.quote(rule.target())+","+JSONObject.quote(rule.descendant())+","+JSONObject.quote(rule.literal())+"]";
+            if(next>index&&json.length()+entry.length()>96000)break;
+            if(next>index)json.append(',');
+            json.append(entry);next++;
+        }
+        json.append(']');
+        String script=index==0?BrowserProceduralCosmeticScript.install(json.toString(),JSONObject.quote(page),generation,
+            JSONObject.quote("asterion-proc-"+java.util.UUID.randomUUID().toString())):
+            BrowserProceduralCosmeticScript.append(json.toString(),JSONObject.quote(page),generation);
+        final int remaining=next;
+        view.evaluateJavascript(script,result->{
+            if("true".equals(result))deliverProceduralBatch(view,page,generation,observed,rules,remaining);
             else if(visualCurrent(view,page,generation,observed))invalidateCosmetic(view);
         });
     }

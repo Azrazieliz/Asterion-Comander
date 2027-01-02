@@ -234,6 +234,7 @@ final class ElysiumScreenUnderstanding {
         private final long foregroundOpened;private JSONObject foregroundAnchor,activeAttachment;
         private final LinkedHashMap<String,JSONObject> visualAttachmentReceipts=new LinkedHashMap<>();
         private volatile boolean sourceChangeInProgress;
+        private volatile boolean contextualPreviewTurns;
         private final String frameIdentity;
         private byte[] encoded,decodedRaster;
         private String decodedRasterPin,sourceCacheScope,activeInvocation;
@@ -790,6 +791,13 @@ final class ElysiumScreenUnderstanding {
         boolean anchoredForeground(){return foregroundOnly!=null;}
         boolean hasVisualObservation(){return capture!=null;}
         boolean sourceChangeInProgress(){return sourceChangeInProgress;}
+        boolean contextualPreviewTurns(){return current()&&hasVisualObservation()&&contextualPreviewTurns;}
+        synchronized boolean contextualPreviewTurns(boolean enabled){
+            if(!current()||!hasVisualObservation()||sourceChangeInProgress)return false;
+            if(contextualPreviewTurns!=enabled){cancelActiveTurn();pendingDialogue=null;contextualPreviewTurns=enabled;}
+            return true;
+        }
+
         private boolean visualCaptureCurrent(){
             ControlScreenContext.Session expected=capture;long session=captureSession,gen=generation;if(closed||expected==null||CaptureService.activeSession()!=session)return false;
             CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
@@ -848,7 +856,7 @@ final class ElysiumScreenUnderstanding {
         }
         synchronized void detachVisualObservation(){
             if(!anchoredForeground()||capture==null)return;
-            cancelActiveTurn();pendingDialogue=null;sourceGeneration++;Set<String> retiring=new HashSet<>();if(reviewed!=null)retiring.add(reviewed.optString("sourceRoot"));
+            contextualPreviewTurns=false;cancelActiveTurn();pendingDialogue=null;sourceGeneration++;Set<String> retiring=new HashSet<>();if(reviewed!=null)retiring.add(reviewed.optString("sourceRoot"));
             retiring.addAll(nativeVisualSources.keySet());retiring.addAll(temporalSources.keySet());retiring.addAll(semanticPairSources.keySet());retiring.addAll(trackingSources.keySet());
             nativeVisualSources.clear();temporalSources.clear();semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();trackingScope=null;previousNativeVisualContext=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;
             if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;
@@ -860,7 +868,7 @@ final class ElysiumScreenUnderstanding {
             try{prunePresenceReceipts();}catch(Exception unavailable){/* native exact retirement remains authoritative */}
         }
         @Override public synchronized void close(){
-            if(closed)return;closed=true;ordinaryExchange=null;pausedVoiceTextHandoffInvocation=null;if(cameraPin!=null)CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;wipeCameraRaster();cameraSources.clear();ElysiumCanonicalHistory.Pin canonical=canonicalOwnerPin;canonicalOwnerPin=null;if(canonical!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),canonical);canonicalOwnerSources.clear();clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
+            if(closed)return;closed=true;contextualPreviewTurns=false;ordinaryExchange=null;pausedVoiceTextHandoffInvocation=null;if(cameraPin!=null)CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;wipeCameraRaster();cameraSources.clear();ElysiumCanonicalHistory.Pin canonical=canonicalOwnerPin;canonicalOwnerPin=null;if(canonical!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),canonical);canonicalOwnerSources.clear();clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
             if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;discourse=null;lastCommittedUtteranceSource=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();retiredSourceRoots.clear();lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;trackingScope=null;previousNativeVisualContext=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
@@ -1219,6 +1227,36 @@ final class ElysiumScreenUnderstanding {
             }
             return new RetainedPreviewObservationLineage(java.util.Set.copyOf(eligible),broad);
         }
+        private boolean contextualEndpointCurrent(CaptureService.Frame frame,NativeVoiceMicrophone.AcceptedPcmReceipt pcm){
+            if(frame==null||!hasVisualObservation()||CaptureService.activeSession()!=captureSession||frame.generation!=generation||
+                frame.width!=expectedWidth||frame.height!=expectedHeight||frame.nativeWidth!=originalWidth||frame.nativeHeight!=originalHeight||
+                frame.jpeg==null||frame.jpeg.length==0||frame.jpeg.length>4*1024*1024)return false;
+            if(pcm==null)return CaptureService.observationSession(frame)==capture;
+            return frame.capturedElapsedMs>=pcm.openedElapsedMs()&&frame.capturedElapsedMs<=pcm.closedElapsedMs()&&CaptureService.currentCaptureGeneration(frame);
+        }
+        /** One owner-enabled contextual turn uses only an already-published
+         * exact source endpoint. If unavailable, keep ordinary dialogue on
+         * the earlier source and identify the gap rather than mislabeling it. */
+        private JSONObject contextualObservation(String question,NativeVoiceMicrophone.AcceptedPcmReceipt pcm,VoicePreviewWindow window,BooleanSupplier cancelled)throws Exception{
+            check(cancelled);CaptureService.Frame endpoint=pcm==null?CaptureService.currentFrame(ControlScreenContext.FRESH_MS):window==null?null:window.last();
+            long elapsed=endpoint==null?-1:endpoint.capturedElapsedMs;ElysiumContextualPreviewTurn.Endpoint selected;
+            synchronized(this){check(cancelled);selected=ElysiumContextualPreviewTurn.select(contextualEndpointCurrent(endpoint,pcm),pcm!=null,window!=null,elapsed,frozenElapsed,lastSemanticPreviewElapsed);}
+            String root=null;boolean reused=false;
+            if(selected==ElysiumContextualPreviewTurn.Endpoint.FROZEN_REUSE){
+                enrich(question,cancelled);synchronized(this){check(cancelled);if(reviewed!=null&&encoded!=null&&Arrays.equals(encoded,endpoint.jpeg)){root=reviewed.optString("sourceRoot");reused=true;}}
+            }else if(selected==ElysiumContextualPreviewTurn.Endpoint.REVIEWED_REUSE){
+                synchronized(this){check(cancelled);if(lastReviewedEndpointPairRoot!=null&&temporalSources.containsKey(lastReviewedEndpointPairRoot)&&lastReviewedEndpoint!=null&&Arrays.equals(lastReviewedEndpoint,endpoint.jpeg)){root=lastReviewedEndpointPairRoot;reused=true;}}
+            }else if(selected==ElysiumContextualPreviewTurn.Endpoint.NEWER){
+                try{admitPreviewComparison(compareCurrent(question,cancelled,endpoint,pcm,true),cancelled);}
+                catch(Exception|LinkageError unavailable){check(cancelled);}
+                synchronized(this){check(cancelled);if(lastSemanticPreviewElapsed==elapsed&&lastReviewedEndpointPairRoot!=null&&temporalSources.containsKey(lastReviewedEndpointPairRoot)&&lastReviewedEndpoint!=null&&Arrays.equals(lastReviewedEndpoint,endpoint.jpeg))root=lastReviewedEndpointPairRoot;}
+            }
+            if(root==null)enrich(question,cancelled);
+            return new JSONObject().put("schema","asterion.control.same-lease-contextual-turn-preview/1").put("actualOwnerEnabledContextualTurns",true)
+                .put("actualCurrentEndpointReviewed",root!=null).put("actualEndpointReused",reused).put("actualOriginalReviewedSourceRoot",root==null?JSONObject.NULL:root)
+                .put("actualReviewedEndpointElapsedMs",root==null?JSONObject.NULL:elapsed).put("actualVoiceWindowRequired",pcm!=null)
+                .put("actualNewCaptureAuthorized",false).put("actualBackgroundObservationAuthorized",false).put("semanticSceneTruthEstablished",false);
+        }
         private PendingComparison compareCurrent(String question,BooleanSupplier cancelled,CaptureService.Frame acceptedEndpoint,NativeVoiceMicrophone.AcceptedPcmReceipt acceptedPcm,boolean continuousPair)throws Exception{
             check(cancelled);CaptureService.Frame current=acceptedEndpoint==null?CaptureService.currentFrame(ControlScreenContext.FRESH_MS):acceptedEndpoint;
             boolean historical=acceptedEndpoint!=null&&acceptedPcm!=null&&current.capturedElapsedMs>=acceptedPcm.openedElapsedMs()&&current.capturedElapsedMs<=acceptedPcm.closedElapsedMs()&&CaptureService.currentCaptureGeneration(current);
@@ -1358,10 +1396,13 @@ final class ElysiumScreenUnderstanding {
             // scope never authorizes a new endpoint by surface keywords.
             boolean legacy=temporalObjective(question)||currentVisualObjective(question)||initialPreviewReference(question)||temporalFollowup;
             boolean latestRequested=hasVisualObservation()&&(resumeLiveObservation||nativeLive||!negative&&legacy&&(nativeDemand==null||!nativeDemand.optBoolean("actualScopeAcquisitionComplete")));
+            boolean contextualRequested=ElysiumContextualPreviewTurn.requested(contextualPreviewTurns,hasVisualObservation(),negative,latestRequested,resumeLiveObservation);
+            JSONObject contextualReview=null;
             temporalFollowup|=nativeLive&&priorNative!=null;
             // Do not repeatedly reinterpret the frozen initial raster as
-            // current when the user explicitly asks for a later observation.
-            if(hasVisualObservation()){if(!latestRequested)enrich(question,cancelled);reviewContinuousTracking(question,temporalFollowup,cancelled);}
+            // current when the owner explicitly requests a later observation
+            // or enables contextual existing previews for ordinary turns.
+            if(hasVisualObservation()){if(contextualRequested)contextualReview=contextualObservation(question,voicePcm,window,cancelled);else if(!latestRequested)enrich(question,cancelled);reviewContinuousTracking(question,temporalFollowup,cancelled);}
             if(hasCameraPhoto()&&!resumeLiveObservation)enrichCameraPhoto(question,cancelled);
             if(latestRequested){
                 // Prefer the actual already-published endpoint observed while
@@ -1406,7 +1447,12 @@ final class ElysiumScreenUnderstanding {
                 String currentTurn=ControlNativeCognition.transientSourceIdentity(request);var keep=voiceSources.entrySet().iterator();while(keep.hasNext()){var entry=keep.next();JSONObject body=new JSONObject(entry.getValue().getString("text"));String utterance=body.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt").getString("actualNativeUtteranceSource");if(!utterance.equals(currentTurn)&&!utteranceSources.contains(utterance)){retireSource(entry.getKey());keep.remove();continue;}sources.put(entry.getValue());}
                 for(JSONObject audioObservation:untranscribedAcousticSources.values())sources.put(audioObservation);
                 prunePresenceReceipts(voicePcm==null?currentTurn:null);for(JSONObject receipt:presenceReceipts.values())sources.put(receipt);if(initiativePreference!=null)sources.put(initiativePreference);prior=discourse;priorTurns=Set.copyOf(utteranceSources);if(prior!=null&&!retiredSourceRoots.isEmpty()){JSONArray deps=prior.optJSONArray("sourceDependencies"),retired=new JSONArray();for(int i=0;deps!=null&&i<deps.length();i++){String dep=deps.optString(i);boolean active=false;for(int j=0;j<sources.length();j++)if(dep.equals(sources.getJSONObject(j).optString("sourceRoot"))){active=true;break;}if(!active&&retiredSourceRoots.contains(dep))retired.put(dep);}if(retired.length()>0)request.put("retiredElysiumSourceRoots",retired);}activeTracking=trackingSources.isEmpty()?null:trackingScope;}
-            request.put("reviewedSources",sources);if(voicePcm!=null||retainSpeechExpression)request.put("nativeSpeechExpressionRequested",true);
+            request.put("reviewedSources",sources);if(contextualReview!=null){
+                String contextualRoot=contextualReview.optString("actualOriginalReviewedSourceRoot","");boolean included=false;
+                for(int i=0;i<sources.length();i++)if(contextualRoot.equals(sources.getJSONObject(i).optString("sourceRoot")))included=true;
+                if(!included)contextualReview.put("actualCurrentEndpointReviewed",false).put("actualEndpointReused",false).put("actualOriginalReviewedSourceRoot",JSONObject.NULL).put("actualReviewedEndpointElapsedMs",JSONObject.NULL);
+                request.put("actualContextualTurnPreviewReview",contextualReview);
+            }if(voicePcm!=null||retainSpeechExpression)request.put("nativeSpeechExpressionRequested",true);
             request.put("actualLiveObservationScopeRequested",hasVisualObservation()&&(latestRequested||trackingObjective(question))).put("actualLiveObservationScopeReviewedThroughElapsedMs",lastSemanticPreviewElapsed);if(anchoredForeground()){request.put("actualAnchoredForegroundConversation",true);if(hasCameraPhoto())request.put("actualForegroundCameraPhotoOnly",true).put("actualActiveCameraPhotoSourceRoot",cameraPin.attachment());else if(!hasVisualObservation())request.put("actualForegroundConversationWithoutVisualCapture",true);else if(activeAttachment!=null)request.put("actualActiveVisualAttachmentSourceRoot",activeAttachment.getString("sourceRoot"));}
             observeOrdinaryRetentionScope(request);
             final long exactSourceGeneration;
@@ -1544,8 +1590,16 @@ final class ElysiumScreenUnderstanding {
                 check(cancelled);if(exactSourceGeneration!=sourceGeneration)throw new InterruptedException("elysium_turn_superseded");
                 pendingDialogue=null;if(request.optString("requestId").equals(pausedVoiceTextHandoffInvocation))pausedVoiceTextHandoffInvocation=null;if(next!=null){acknowledgeInterruptionConsumption(result);discourse=next;retiredSourceRoots.clear();lastCommittedUtteranceSource=ControlNativeCognition.transientSourceIdentity(request);utteranceSources.add(lastCommittedUtteranceSource);previousNativeVisualContext=nativeVisualContext(result,request,outcome);retainOrdinaryCandidate(request,result,outcome);}
             }
+            JSONObject contextual=request.optJSONObject("actualContextualTurnPreviewReview");
+            if(contextual!=null)result.put("actualContextualTurnPreviewReview",new JSONObject(contextual.toString()));
             return result;
         }
+    }
+    static String contextualPreviewNote(JSONObject result){
+        JSONObject review=result==null?null:result.optJSONObject("actualContextualTurnPreviewReview");
+        if(review==null||!"asterion.control.same-lease-contextual-turn-preview/1".equals(review.optString("schema")))return "";
+        return review.optBoolean("actualCurrentEndpointReviewed")?(review.optBoolean("actualEndpointReused")?"Current published preview already reviewed.":"New same-consent preview reviewed for this turn."):
+            "No current contextual preview was reviewed; any screen answer uses earlier evidence only.";
     }
     static boolean temporalObjective(String question){
         String q=question==null?"":question.toLowerCase(java.util.Locale.ROOT);

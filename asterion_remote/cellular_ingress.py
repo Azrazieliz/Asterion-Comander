@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 
 from .phone_bridge import STATE as PAIRING, load as load_registered_phone
+from .desktop_view_continuity import HEADER as DESKTOP_VIEW_HEADER, parse as parse_desktop_view
 
 PORT = 8996
 LIMIT = 16384
@@ -129,11 +130,15 @@ def allowed_upgrade(raw: bytes, token: str, host: str) -> bytes:
         key, value = line.split(":", 1)
         key = key.lower()
         value = value.strip()
-        if key not in ALLOWED or key in headers or not value or any(ord(c)<32 or ord(c)>126 for c in value):
+        permitted = key in ALLOWED or (key == DESKTOP_VIEW_HEADER and request_line == "GET /phone/desktop HTTP/1.1")
+        if not permitted or key in headers or not value or any(ord(c)<32 or ord(c)>126 for c in value):
             raise ValueError("Invalid header")
         headers[key] = value
-    if set(headers) != ALLOWED:
+    if not ALLOWED <= set(headers):
         raise ValueError("Missing header")
+    desktop_view = headers.get(DESKTOP_VIEW_HEADER)
+    if desktop_view is not None:
+        parse_desktop_view(desktop_view)
     if headers["upgrade"].lower() != "websocket" or headers["connection"].lower() != "upgrade" or headers["sec-websocket-version"] != "13":
         raise ValueError("Invalid upgrade")
     if not check_authority(headers["host"], host):
@@ -150,7 +155,9 @@ def allowed_upgrade(raw: bytes, token: str, host: str) -> bytes:
             "Connection: Upgrade\r\n"
             "Sec-WebSocket-Key: " + nonce + "\r\n"
             "Sec-WebSocket-Version: 13\r\n"
-            "Authorization: " + auth + "\r\n\r\n").encode("ascii")
+            "Authorization: " + auth + "\r\n"
+            + ("X-Asterion-Desktop-View: " + desktop_view + "\r\n" if desktop_view is not None else "")
+            + "\r\n").encode("ascii")
 
 
 async def close(writer):

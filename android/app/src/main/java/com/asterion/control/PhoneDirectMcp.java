@@ -313,7 +313,18 @@ final class PhoneDirectMcp {
     handshake(sock,bearer,authority,PATH);
   }
   static void handshake(SSLSocket sock,String bearer,String authority,String path)throws Exception{
+    handshake(sock,bearer,authority,path,null);
+  }
+  static boolean handshakeDesktop(SSLSocket sock,String bearer,String authority,String view)throws Exception{
+    if(view==null||!view.matches("[0-9a-f]{32}\\.[1-9][0-9]{0,18}"))
+      throw new IOException("Invalid desktop view continuity");
+    try{Long.parseLong(view.substring(view.indexOf('.')+1));}
+    catch(NumberFormatException invalid){throw new IOException("Invalid desktop view attempt");}
+    return handshake(sock,bearer,authority,"/phone/desktop",view);
+  }
+  private static boolean handshake(SSLSocket sock,String bearer,String authority,String path,String desktopView)throws Exception{
     if(!PATH.equals(path)&&!"/phone/desktop".equals(path)&&!"/phone/display".equals(path))throw new IOException("Unsupported native upgrade");
+    if(desktopView!=null&&!"/phone/desktop".equals(path))throw new IOException("View continuity requires desktop upgrade");
     byte[] nonce=new byte[16];RANDOM.nextBytes(nonce);
     String wsKey=Base64.encodeToString(nonce,Base64.NO_WRAP);
     OutputStream out=sock.getOutputStream();
@@ -323,7 +334,8 @@ final class PhoneDirectMcp {
       +"Connection: Upgrade\r\n"
       +"Sec-WebSocket-Key: "+wsKey+"\r\n"
       +"Sec-WebSocket-Version: 13\r\n"
-      +"Authorization: Bearer "+bearer+"\r\n\r\n";
+      +"Authorization: Bearer "+bearer+"\r\n"
+      +(desktopView==null?"":"X-Asterion-Desktop-View: "+desktopView+"\r\n")+"\r\n";
     out.write(request.getBytes(StandardCharsets.US_ASCII));out.flush();
     InputStream in=sock.getInputStream();
     String line=readLine(in);
@@ -334,7 +346,7 @@ final class PhoneDirectMcp {
       String status=parts.length>=2&&parts[1].matches("[0-9]{3}")?parts[1]:"unknown";
       throw new java.io.IOException("WSS upgrade HTTP "+status);
     }
-    boolean upgraded=false,connection=false,accepted=false;
+    boolean upgraded=false,connection=false,accepted=false,viewAccepted=false;
     for(int i=0;i<64;i++){
       line=readLine(in);
       if(line.isEmpty())break;
@@ -345,9 +357,15 @@ final class PhoneDirectMcp {
       if("upgrade".equals(key)&&value.equalsIgnoreCase("websocket"))upgraded=true;
       if("connection".equals(key)&&value.toLowerCase(java.util.Locale.ROOT).contains("upgrade"))connection=true;
       if("sec-websocket-accept".equals(key)&&shaAccept(wsKey).equals(value))accepted=true;
+      if("x-asterion-desktop-view".equals(key)){
+        if(viewAccepted||desktopView==null||!desktopView.equals(value))
+          throw new IOException("Invalid desktop view acknowledgement");
+        viewAccepted=true;
+      }
     }
     if(!upgraded||!connection||!accepted)
       throw new java.io.IOException("Invalid authenticated WSS upgrade response");
+    return viewAccepted;
   }
   static void writeMasked(OutputStream out,int opcode,byte[] payload)throws Exception{
     synchronized(out){writeFrame(out,opcode,payload);}

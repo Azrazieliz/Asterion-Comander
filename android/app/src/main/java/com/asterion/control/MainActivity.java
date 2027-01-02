@@ -1553,10 +1553,16 @@ public final class MainActivity extends Activity {
     ControlTorRouteService.State state=ControlTorRouteService.status();
     TextView title=t(state.detail(),18,DesignSystem.TEXT,true);wide(privacy,title);gap(privacy,8);
     TextView verification=t("",13,DesignSystem.MUTED,false);wide(privacy,verification);gap(privacy,10);
-    boolean starting=!"off".equals(state.phase());
+    boolean requested=ControlTorRouteService.ownerProtectionRequested(this);
+    boolean starting=requested||!"off".equals(state.phase());
     if(starting){
       button(privacy,"Disable protection","power",true,()->{page.dialog.dismiss();startService(new Intent(this,ControlTorRouteService.class).setAction(ControlTorRouteService.ACTION_DISABLE));handler.postDelayed(this::showVpnDetails,500);});
-      if(state.tunnel())button(privacy,"Change exit","globe",false,()->{startService(new Intent(this,ControlTorRouteService.class).setAction(ControlTorRouteService.ACTION_ROTATE));});
+      if("off".equals(state.phase())&&requested)
+        button(privacy,"Resume protection","shield",false,()->{page.dialog.dismiss();beginAccountFreeProtection();});
+      if(state.tunnel())button(privacy,"Change exit","globe",false,()->{
+        if(ControlTorRouteService.verifiedRoute()==null||!ControlNexusRoutePublisher.hasCurrentRoute(this)){toast("Wait for the current protected exit to be verified.");return;}
+        startService(new Intent(this,ControlTorRouteService.class).setAction(ControlTorRouteService.ACTION_ROTATE));
+      });
     }else{
       wide(privacy,t("Account-free Tor routing conceals your public IP without provider accounts or manual profiles. Android’s network permission is used only to route the phone’s connections. Some UDP-dependent apps may not work through Tor.",14,DesignSystem.MUTED,false));gap(privacy,10);
       button(privacy,"Enable whole-phone protection","shield",true,()->{page.dialog.dismiss();beginAccountFreeProtection();});
@@ -1564,15 +1570,22 @@ public final class MainActivity extends Activity {
     page.add(page.body,privacy);
     page.heading("Protection scope");
     if(!starting)page.row("globe","Private web · no setup","Use the already verified account-free browser route. Other apps remain direct.",()->{page.dialog.dismiss();startActivity(new Intent(this,TorActivity.class));});
-    else if("ip_verified".equals(state.phase()))page.row("globe","Open protected browser","Use the normal browser through the active account-free route.",()->{page.dialog.dismiss();startActivity(new Intent(this,BrowserActivity.class));});
+    else page.row("globe","Open protected browser","Use the normal browser after the current account-free exit is verified.",()->{
+      if(ControlTorRouteService.verifiedRoute()==null||!ControlNexusRoutePublisher.hasCurrentRoute(this)){
+        toast("The current protected route is not yet verified. Wait for recovery.");return;
+      }
+      page.dialog.dismiss();startActivity(new Intent(this,BrowserActivity.class));
+    });
     page.row("settings","Android network permission","Inspect the Android system routing authorization. GPS permissions remain separate.",()->{try{startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));}catch(Exception ignored){toast("Android network settings unavailable.");}});
     // Existing owner-owned private links remain accessible, but are no
     // longer the automatic IP concealment system or a setup prerequisite.
     try{if(ControlPrivateVpn.status(this).optBoolean("active")||ControlPrivateVpn.providerDocumentNames(this).length>0)
       page.row("settings","Existing private connection","Manage an earlier authorized connection separately.",()->{page.dialog.dismiss();showLegacyVpnDetails();});}catch(Exception unavailable){/* Unreadable legacy state is not a new account-free route. */}
     page.show();
-    Runnable refresh=new Runnable(){public void run(){if(destroyed||!page.dialog.isShowing())return;ControlTorRouteService.State now=ControlTorRouteService.status();title.setText(now.detail());
-      verification.setText("ip_verified".equals(now.phase())?"Observed public exit: "+now.ip()+" · "+now.country()+". "+(now.ipReplaced()?"Direct IP replacement measured. ":"No direct baseline measured during recovery. ")+"DNS/IPv6 leak qualification remains separate.":"No verified whole-phone public exit yet.");handler.postDelayed(this,1500);}};
+    Runnable refresh=new Runnable(){public void run(){if(destroyed||!page.dialog.isShowing())return;ControlTorRouteService.State now=ControlTorRouteService.status();
+      boolean held=ControlTorRouteService.ownerProtectionRequested(MainActivity.this);
+      title.setText(held&&"off".equals(now.phase())?"Protection requested; restoration pending. "+now.detail():now.detail());
+      verification.setText("ip_verified".equals(now.phase())&&ControlTorRouteService.verifiedRoute()!=null&&ControlNexusRoutePublisher.hasCurrentRoute(MainActivity.this)?"Observed public exit: "+now.ip()+" · "+now.country()+". "+(now.ipReplaced()?"Direct IP replacement measured. ":"No direct baseline measured during recovery. ")+"DNS/IPv6 leak qualification remains separate.":now.tunnel()?"Android TUN retained; public exit and complete traffic coverage are not yet verified.":"No verified whole-phone public exit or Android traffic hold yet.");handler.postDelayed(this,1500);}};
     page.dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));refresh.run();
   }
   private void beginAccountFreeProtection(){
@@ -2899,6 +2912,7 @@ public final class MainActivity extends Activity {
     page.add(page.body,transferFeedback);page.gap(8);
     page.row("refresh","Check retained receipt","Read status only. This does not start, resume or install anything.",this::checkLastTransfer);
     page.row("activity","Review last multi-file receipt","Open the individual file outcomes.",this::reviewLastBatch);
+    page.row("activity","Review local preparation","Check prepared copies, folder operations and cancel active local work.",this::reviewFolderOperation);
     page.row("refresh","Resume retained transfer","Only after an interruption. Uses the original files and receipt.",this::promptResumeTransfer);
     transferCancelAction=DesignSystem.vertical(this);
     transferCancelAction.addView(page.action("Request cancellation",this::confirmTransferCancellation));
@@ -3063,7 +3077,7 @@ public final class MainActivity extends Activity {
       })).setNegativeButton("Cancel",null).show();
   }
   private boolean localFolderReady(){
-    if(FolderLocalOperation.active()){toast("Review the active folder operation first");return false;}
+    if(FolderLocalOperation.active()){toast("Review the active local preparation first");return false;}
     if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return false;}
     return true;
   }
@@ -3111,6 +3125,14 @@ public final class MainActivity extends Activity {
   }
   private String folderReceiptSummary(JSONObject row){
     JSONObject result=row.optJSONObject("result");
+    if("prepare_files".equals(row.optString("action"))){
+      int prepared=row.optInt("prepared_count",0),selected=row.optInt("selected_count",0),failed=row.optInt("failed_count",0),unknown=row.optInt("unknown_count",0);
+      if(row.optBoolean("worker_active",false))
+        return "Preparing selected files · "+prepared+" / "+selected+" verified · File "+row.optInt("file_index",0)+" · "+
+          row.optString("state").replace('_',' ')+" · "+android.text.format.Formatter.formatFileSize(this,row.optLong("phase_bytes",0));
+      return prepared+" / "+selected+" prepared · "+failed+" failed · "+row.optInt("remaining_count",0)+" not prepared"+
+        (unknown>0?" · "+unknown+" receipt(s) unconfirmed":"")+"\n"+row.optInt("available_count",0)+" currently available under the original pairing. No file was automatically replayed.";
+    }
     if("completed".equals(row.optString("state"))&&result!=null&&result.optBoolean("verified",false)){
       if("prepare".equals(row.optString("action")))
         return "Folder bundle prepared and verified · "+result.optString("name");
@@ -3132,6 +3154,10 @@ public final class MainActivity extends Activity {
         handler.postDelayed(()->monitorLocalFolder(id,offerResult),750);return;
       }
       folderMonitorId="";transferSubmitting=false;
+      if("prepare_files".equals(row.optString("action"))){
+        if(offerResult&&row.optInt("available_count",0)>0&&foregroundActivity()==this)promptPhoneExport();
+        return;
+      }
       if(offerResult&&"completed".equals(row.optString("state"))&&row.optJSONObject("result")!=null&&
           row.optJSONObject("result").optBoolean("verified",false)){
         if("prepare".equals(row.optString("action")))promptPhoneExport();
@@ -3162,27 +3188,37 @@ public final class MainActivity extends Activity {
   private void reviewFolderOperation(){
     try{
       JSONObject row=FolderLocalOperation.status(this);
-      if("idle".equals(row.optString("state"))){toast("No retained folder operation");return;}
+      if("idle".equals(row.optString("state"))){toast("No retained local preparation");return;}
       String id=row.getString("id");
-      AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Folder operation receipt")
-        .setMessage(folderReceiptSummary(row)+"\n\nReceipt: "+id)
+      boolean filePreparation="prepare_files".equals(row.optString("action"));
+      StringBuilder detail=new StringBuilder(folderReceiptSummary(row));
+      if(filePreparation){
+        JSONArray members=row.getJSONArray("members");
+        for(int i=0;i<members.length();i++){
+          JSONObject member=members.getJSONObject(i);
+          detail.append("\nFile ").append(i+1).append(" · ").append(member.optString("state").replace('_',' '));
+          if("completed".equals(member.optString("state")))detail.append(" · ").append(android.text.format.Formatter.formatFileSize(this,member.optLong("size",0)));
+        }
+      }
+      AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(filePreparation?"Selected file preparation":"Folder operation receipt")
+        .setMessage(detail+"\n\nReceipt: "+id)
         .setNegativeButton("Close",null);
       if(row.optBoolean("worker_active",false)){
         dialog.setNeutralButton("Cancel operation",(d,w)->{
-          new AlertDialog.Builder(this).setTitle("Cancel folder operation?")
-            .setMessage("Stop future work. Any new partial destination remains for inspection. No original file is deleted.")
+          new AlertDialog.Builder(this).setTitle(filePreparation?"Cancel file preparation?":"Cancel folder operation?")
+            .setMessage(filePreparation?"Stop future preparation. Verified private copies remain available under their existing grants. No original file is deleted.":"Stop future work. Any new partial destination remains for inspection. No original file is deleted.")
             .setPositiveButton("Cancel operation",(d2,w2)->{
               if(FolderLocalOperation.cancel(id))transferStatus("Cancellation requested. Waiting for the actual worker.");
               else toast("Operation already ended; review its receipt.");
             }).setNegativeButton("Keep working",null).show();
         });
         dialog.setPositiveButton("Refresh",(d,w)->reviewFolderOperation());
-      }else if("completed".equals(row.optString("state"))&&"prepare".equals(row.optString("action")))
+      }else if((filePreparation&&row.optInt("available_count",0)>0)||("completed".equals(row.optString("state"))&&"prepare".equals(row.optString("action"))))
         dialog.setPositiveButton("Prepared files",(d,w)->promptPhoneExport());
       else if("completed".equals(row.optString("state"))&&"restore".equals(row.optString("action"))&&hasLiveRestoredRoot(id))
         dialog.setPositiveButton("Review repository",(d,w)->openRestoredRepository(id));
       dialog.show();
-    }catch(Exception unavailable){toast("Retained folder receipt unavailable");}
+    }catch(Exception unavailable){toast("Retained local preparation receipt unavailable");}
   }
   private void startLocalFolder(String action,FolderLocalOperation.Work work){
     try{
@@ -3233,30 +3269,24 @@ public final class MainActivity extends Activity {
     if(selection.getData()!=null)files.add(selection.getData());
     if(files.isEmpty())return;
     if(files.size()>PhoneExportStore.MAX_EXPORTS){toast("Choose up to 64 files at a time");return;}
-    OwnerWorkspace ownerView=fileTransferWorkspace;
-    new AlertDialog.Builder(this).setTitle(files.size()==1?"Prepare selected file?":"Prepare "+files.size()+" files?")
-      .setMessage("Your paired Windows computer can retrieve each selected file for 24 hours. You can revoke each copy separately.")
+    final PhoneExportStore.PreparationScope original;
+    try{original=PhoneExportStore.capturePreparationScope(this);}
+    catch(Exception unavailable){toast("Original phone and Windows pairing unavailable");return;}
+    final java.util.concurrent.atomic.AtomicBoolean admitted=new java.util.concurrent.atomic.AtomicBoolean();
+    AlertDialog confirmation=new AlertDialog.Builder(this).setTitle(files.size()==1?"Prepare selected file?":"Prepare "+files.size()+" files?")
+      .setMessage("Your original paired Windows computer can retrieve each verified private copy for 24 hours. Preparation can continue while you rotate or leave this screen. You can cancel or revoke the prepared copies separately.")
       .setPositiveButton("Prepare",(dialog,which)->{
         if(!transferReady())return;
-        transferSubmitting=true;transferStatus("Preparing selected files…");
-        io.execute(()->{
-          int count=0,failed=0,attempted=0;
-          for(Uri uri:files){
-            if(Thread.currentThread().isInterrupted()||!transferPolicyAllowsWrites())break;
-            final int index=++attempted;
-            runOnUiThread(()->{if(!destroyed)transferStatus("Preparing file "+index+" of "+files.size()+"…");});
-            try{PhoneExportStore.prepare(this,uri);count++;}
-            catch(InterruptedException stopped){Thread.currentThread().interrupt();break;}
-            catch(Exception unavailable){failed++;}
-          }
-          final int ready=count,errors=failed,remaining=files.size()-count-failed;
-          runOnUiThread(()->{
-            transferSubmitting=false;if(destroyed)return;
-            transferStatus(ready+" prepared · "+errors+" failed · "+remaining+" not prepared");
-            if(ready>0&&mayShowTransferPrompt(ownerView))promptPhoneExport();
-          });
-        });
-      }).setNegativeButton("Cancel",null).show();
+        try{
+          original.require(this);
+          String id=FolderLocalOperation.startFiles(this,new ArrayList<>(files),original);
+          admitted.set(true);
+          transferSubmitting=true;folderMonitorId=id;
+          transferStatus("Selected file preparation accepted · "+id);monitorLocalFolder(id,true);
+        }catch(Exception unavailable){transferStatus("Original selection or pairing changed; no new preparation was admitted. Review the retained receipt.");}
+      }).setNegativeButton("Cancel",null).create();
+    confirmation.setOnDismissListener(dialog->{if(!admitted.get())original.close();});
+    confirmation.show();
   }
   private void showPhoneExport(JSONObject entry,String resumeId){
     String id=entry.optString("id"),name=entry.optString("name");
@@ -3438,7 +3468,7 @@ public final class MainActivity extends Activity {
     });
   }
   private boolean transferReady(){
-    if(FolderLocalOperation.active()){toast("Review the active folder operation first");return false;}
+    if(FolderLocalOperation.active()){toast("Review the active local preparation first");return false;}
     if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return false;}
     return transferWritesAllowed();
   }
