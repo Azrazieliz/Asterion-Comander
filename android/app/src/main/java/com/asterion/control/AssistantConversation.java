@@ -166,7 +166,10 @@ final class AssistantConversation {
         for(int i=messages.size()-1;i>=0;i--){
             Message message=messages.get(i);
             if(!"assistant".equals(message.role))continue;
-            if(java.util.Set.of("running","interrupted","cancelled","failed").contains(message.state))continue;
+            // An unfinished turn neither commits a replacement context nor
+            // revokes the already delivered predecessor. Explicit scope/source
+            // replacement and deletion still clear its independent anchor.
+            if(java.util.Set.of("running","interrupted","cancelled","failed","suspended").contains(message.state))continue;
             return message.reviewedEvidence&&message.id.equals(body.opt("replyId"))?savedReviewedContinuation:null;
         }
         return null;

@@ -110,7 +110,7 @@ fn step(s:&mut Value,work:u64,memory:u64,cancel:&AtomicBool)->Result<u64,String>
             let atoms:Vec<Atom>=typed(&s["meaning"]["atoms"])?;
             let cp=(!s["pending"].is_null()).then_some(&s["pending"]);
             let out=workspace::query::execute(&k,&atoms,s["time"].as_i64(),cp,&grant,
-                workspace::query::Projection::SourceConditional,None,cancel)?;
+                workspace::query::Projection::SourceConditional,s["meaning"].get("excludedBinding").filter(|v|!v.is_null()),cancel)?;
             if out["complete"]==true{
                 let mut answer=out["answer"].clone();
                 // Document facts deliberately remain hypotheses. A grounded

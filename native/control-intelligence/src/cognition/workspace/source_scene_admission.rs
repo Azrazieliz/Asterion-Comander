@@ -59,25 +59,38 @@ fn item_charge(item:Item<'_>)->Result<(u64,u64),String>{
  match item{Item::Label(l)=>Ok((2,(l.value.len()as u64+l.kind.len()as u64+l.witness.len()as u64).saturating_mul(2).saturating_add(384))),Item::Measurement(m)=>{let b=crate::cognition::engineering::resident_bytes(m)?.saturating_mul(2);Ok((2u64.saturating_add(b/4096),b.saturating_add(256)))}}
 }
 fn item_receipt(n:&Node,item:Item<'_>,scope:Option<&Value>)->Value{let(k,f,d)=match item{Item::Label(l)=>("source-label",Some(l.witness.as_str()),fingerprint(&(l.value.as_str(),l.kind.as_str(),l.witness.as_str()))),Item::Measurement(m)=>(m["kind"].as_str().unwrap_or("original-source-measurement"),witness(m),fingerprint(m))};json!({"actualOriginalSourceRoot":n.source,"actualOriginalSourceNode":n.id,"actualDeferredOriginalMeasurementKind":k,"actualOriginalSourceFactId":f,"actualExactDeferredSourceWitnessDigest":d,"actualDeferredSourceProjectionGeometryDigest":scope.map(fingerprint)})}
+// The exact present objective's owned pixel alignment can influence
+// attention order, independently of lexical labels. Never treat it as a
+// class label, relation proof, or a score for a different request.
+fn current_pixel_relevance<'a>(rows:impl IntoIterator<Item=&'a Value>,objective:&str)->f64{
+ rows.into_iter().filter(|r|r["kind"]=="source-conditioned-original-objective-alignment"&&r["exactOriginalObjective"]==objective).filter_map(|r|r["actualOriginalSourceRegionEvidence"]["combinedUncalibratedRelevance"].as_f64().filter(|v|v.is_finite())).max_by(f64::total_cmp).unwrap_or(f64::NEG_INFINITY)
+}
+#[cfg(test)]
+#[test]
+fn current_pixel_relevance_is_bound_to_exact_objective_and_kind(){
+ let row=|kind:&str,objective:&str,score:f64|json!({"kind":kind,"exactOriginalObjective":objective,"actualOriginalSourceRegionEvidence":{"combinedUncalibratedRelevance":score}});
+ let rows=vec![row("source-conditioned-original-objective-alignment","present objective",0.2),row("source-conditioned-original-objective-alignment","previous objective",0.9),row("unrelated-kind","present objective",1.0)];
+ assert_eq!(current_pixel_relevance(&rows,"present objective"),0.2);assert_eq!(current_pixel_relevance(&rows,"new correction"),f64::NEG_INFINITY);
+}
 pub(super) fn nodes<'a>(g:&'a Graph,facts:&Facts,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Vec<Projection<'a>>,Vec<Context<'a>>,Value),String>{
  let q=terms0(objective);let work=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  let mut remaining_work=work/3;let mut remaining_memory=memory/5;
- let mut groups=BTreeMap::<(String,Scope),Vec<(&Node,&Value,(usize,bool,usize))>>::new();let mut anchors=BTreeSet::new();
+ let mut groups=BTreeMap::<(String,Scope),Vec<(&Node,&Value,(usize,bool,usize),f64)>>::new();let mut anchors=BTreeSet::new();
  for n in g.nodes.values(){stop(c)?;if node_score(n,&q)>0{anchors.insert(n.id.clone());}}
  let mut neighbor=BTreeSet::new();for l in &g.links{if anchors.contains(&l.from){neighbor.insert(l.to.clone());}if anchors.contains(&l.to){neighbor.insert(l.from.clone());}}
  let mut all_projections=BTreeMap::<String,Vec<&Value>>::new();
- for n in g.nodes.values(){stop(c)?;let roots=BTreeSet::from([n.source.clone()]);let score=node_score(n,&q);let degree=g.outgoing.get(&n.id).map_or(0,Vec::len)+g.incoming.get(&n.id).map_or(0,Vec::len);let mut seen=BTreeSet::new();
+ for n in g.nodes.values(){stop(c)?;let roots=BTreeSet::from([n.source.clone()]);let score=node_score(n,&q);let pixel_rank=current_pixel_relevance(&n.measurements,objective);let degree=g.outgoing.get(&n.id).map_or(0,Vec::len)+g.incoming.get(&n.id).map_or(0,Vec::len);let mut seen=BTreeSet::new();
   for m in &n.measurements{let Some((scope,_,_))=scope_of(n,m)else{continue;};let Some(f)=witness(m)else{continue;};if facts.refs([f.into()],&roots).is_empty(){continue;}let Some(key)=projection_key(n,m)else{continue;};if !seen.insert(key){continue;}
-   all_projections.entry(n.id.clone()).or_default().push(m);groups.entry((n.source.clone(),scope)).or_default().push((n,m,(score,neighbor.contains(&n.id),degree)));
+   all_projections.entry(n.id.clone()).or_default().push(m);groups.entry((n.source.clone(),scope)).or_default().push((n,m,(score,neighbor.contains(&n.id),degree),pixel_rank));
   }
  }
- let mut queues=Vec::new();for ((root,scope),mut rows)in groups{rows.sort_by_key(|r|std::cmp::Reverse(r.2));let score=rows.first().map_or((0,false,0),|r|r.2);queues.push((score,root,scope,VecDeque::from(rows)));}queues.sort_by_key(|r|std::cmp::Reverse(r.0));let mut queues=VecDeque::from(queues);
+ let mut queues=Vec::new();for ((root,scope),mut rows)in groups{rows.sort_by(|a,b|b.2.0.cmp(&a.2.0).then(b.3.total_cmp(&a.3)).then(b.2.cmp(&a.2)));let score=rows.first().map_or((0,false,0),|r|r.2);queues.push((score,root,scope,VecDeque::from(rows)));}queues.sort_by_key(|r|std::cmp::Reverse(r.0));let mut queues=VecDeque::from(queues);
  // Reserve the resources for exact semantic and local source witness bodies
  // as well as geometry. Large measurements are considered individually in
  // the next phase; no complete source node is charged as one opaque blob.
  let mut core_work=remaining_work/2;let mut core_mem=remaining_memory/2;let mut selected=Vec::<Projection>::new();let mut pending=Vec::new();let mut pending_count=0usize;let mut deferred_measurement_count=0usize;let mut pending_measurements=Vec::new();
  let mut selected_roots=BTreeSet::new();let mut selected_nodes=BTreeSet::new();
- while let Some((score,root,scope,mut rows))=queues.pop_front(){stop(c)?;let Some((n,m,_))=rows.pop_front()else{continue;};
+ while let Some((score,root,scope,mut rows))=queues.pop_front(){stop(c)?;let Some((n,m,_,_))=rows.pop_front()else{continue;};
   let cost=6u64;let bytes=crate::cognition::engineering::resident_bytes(m)?.saturating_mul(2).saturating_add(768);
   if cost<=core_work&&bytes<=core_mem{core_work-=cost;core_mem-=bytes;remaining_work-=cost;remaining_memory-=bytes;selected.push(Projection{node:n,geometry:m,labels:vec![],measurements:vec![]});selected_roots.insert(root.clone());selected_nodes.insert(n.id.clone());}
   else{pending_count+=1;if pending.len()as u64*256<memory/80{pending.push(json!({"actualSourceRoot":root,"actualOriginalSourceNode":n.id,"actualOriginalSourceScope":scope,"actualOriginalProjectionGeometryDigest":fingerprint(m),"actualOriginalSourceFactId":witness(m),"actualEstimatedRequiredWork":cost,"actualEstimatedRequiredMemoryBytes":bytes}));}}
@@ -123,8 +136,12 @@ pub(super) fn nodes<'a>(g:&'a Graph,facts:&Facts,objective:&str,grant:&Value,c:&
  contexts.retain(|v|!v.labels.is_empty()||!v.measurements.is_empty());
  Ok((selected,contexts,json!({"schema":"asterion.control.adaptive-original-source-scene-admission/2","actualAdmittedOriginalGraphNodes":selected_nodes.len(),"actualAdmittedOriginalGraphProjections":by_node.values().map(Vec::len).sum::<usize>(),"actualAdmittedSourceRoots":selected_roots,"actualAdmittedOriginalSourceMeasurementBodies":admitted_measurements,"actualAdmittedOriginalSourceLabels":admitted_labels,"actualResourceDeferredOriginalGraphNodes":pending,"actualResourceDeferredOriginalGraphProjectionCount":pending_count,"actualResourceDeferredOriginalSourceWitnessCount":deferred_measurement_count,"actualResourceDeferredOriginalSourceWitnesses":pending_measurements,"actualSourceNodeAdmissionWorkRemaining":remaining_work,"actualSourceNodeAdmissionMemoryRemaining":remaining_memory,"unadmittedOriginalSourceNodesNotNegativeEvidence":true,"unlocalizedOriginalSourceContextNotProjectedFact":true})))
 }
-struct Cursor{scope:Scope,ids:Vec<String>,i:usize,j:usize}
-impl Cursor{fn next(&mut self)->Option<(String,String)>{while self.i<self.ids.len(){if self.j>=self.ids.len(){self.i+=1;self.j=self.i+1;continue;}let a=self.ids[self.i].clone();let b=self.ids[self.j].clone();self.j+=1;return Some((a,b));}None}fn left(&self)->usize{let n=self.ids.len();if self.i>=n{return 0;}let tail=n.saturating_sub(self.i+1);n.saturating_sub(self.j).saturating_add(tail.saturating_mul(tail.saturating_sub(1))/2)}}
+struct Cursor{scope:Scope,ids:Vec<String>,frontier:control_perception_core::vision::RankedPairFrontier}
+impl Cursor{
+ fn next(&mut self)->Option<(String,String)>{let(i,j)=self.frontier.next_pair()?;Some((self.ids[i].clone(),self.ids[j].clone()))}
+ fn left(&self)->usize{self.frontier.remaining()}
+}
+
 fn guarded_recording_pair(scene:&mut Scene,a:&str,b:&str){
  let x=&scene.occurrences[a];let y=&scene.occurrences[b];if x.source_root!=y.source_root||x.scope!=y.scope||x.source_node==y.source_node{return;}
  let (Some(g),Some(h))=(recording_projection_geometry(x),recording_projection_geometry(y))else{return;};let refs=x.source_facts.iter().chain(&y.source_facts).cloned().collect::<Vec<_>>();let mut qualified=Vec::new();
@@ -139,11 +156,11 @@ fn pair(scene:&mut Scene,revision:&mut source_unified_scene_memory::WorkingRevis
  if !conditional&&current.len()==expected{revision.retain_pair(a,b,current);}false
 }
 pub(super) fn pairs(scene:&mut Scene,revision:&mut source_unified_scene_memory::WorkingRevision,objective:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
- let q=terms0(objective);let work=grant["work"].as_u64().unwrap_or(10000);let mut remaining=work/7;let mut scopes=BTreeMap::<Scope,Vec<(String,usize)>>::new();for o in scene.occurrences.values(){if o.normalized_bounds.is_none()&&o.source_interval.is_none(){continue;}let rank=o.source_cues.iter().flat_map(|x|terms0(&x.text)).filter(|x|q.contains(x)).collect::<BTreeSet<_>>().len();scopes.entry(o.scope.clone()).or_default().push((o.id.clone(),rank));}
- let mut cursors=Vec::new();for(scope,mut ids)in scopes{ids.sort_by_key(|r|std::cmp::Reverse(r.1));if ids.len()>=2{cursors.push((ids[0].1,Cursor{scope,ids:ids.into_iter().map(|r|r.0).collect(),i:0,j:1}));}}cursors.sort_by_key(|r|std::cmp::Reverse(r.0));let mut active=VecDeque::from(cursors);let mut compared=0usize;let mut reused=0usize;let mut deferred=Vec::new();
+ let q=terms0(objective);let work=grant["work"].as_u64().unwrap_or(10000);let mut remaining=work/7;let mut scopes=BTreeMap::<Scope,Vec<(String,usize,f64)>>::new();for o in scene.occurrences.values(){if o.normalized_bounds.is_none()&&o.source_interval.is_none(){continue;}let rank=o.source_cues.iter().flat_map(|x|terms0(&x.text)).filter(|x|q.contains(x)).collect::<BTreeSet<_>>().len();scopes.entry(o.scope.clone()).or_default().push((o.id.clone(),rank,current_pixel_relevance(&o.source_attributes,objective)));}
+ let mut cursors=Vec::new();for(scope,mut ids)in scopes{ids.sort_by(|a,b|b.1.cmp(&a.1).then(b.2.total_cmp(&a.2)));if ids.len()>=2{cursors.push((ids[0].1,Cursor{scope,frontier:control_perception_core::vision::RankedPairFrontier::new(ids.len()),ids:ids.into_iter().map(|r|r.0).collect()}));}}cursors.sort_by_key(|r|std::cmp::Reverse(r.0));let mut active=VecDeque::from(cursors);let mut compared=0usize;let mut reused=0usize;let mut deferred=Vec::new();
  // Actual source links are already admitted before broad measurement
  // comparison. Resource slices rotate across coordinate domains, so a busy
  // image does not consume all work before a later video frame/document page.
- while let Some((rank,mut x))=active.pop_front(){stop(c)?;if remaining==0||scene.relations.len()>=scene.relation_limit{deferred.push(json!({"actualSourceScope":x.scope,"actualRemainingPotentialSourcePairs":x.left(),"actualCurrentFirstPairIndex":x.i,"actualCurrentSecondPairIndex":x.j,"actualOrderedSourceOccurrenceIds":x.ids}));continue;}if let Some((a,b))=x.next(){if pair(scene,revision,&a,&b){reused+=1;}else{remaining-=1;compared+=1;}if x.left()>0{active.push_back((rank,x));}}}
+ while let Some((rank,mut x))=active.pop_front(){stop(c)?;if remaining==0||scene.relations.len()>=scene.relation_limit{deferred.push(json!({"actualSourceScope":x.scope,"actualRemainingPotentialSourcePairs":x.left(),"actualCurrentFirstPairIndex":x.frontier.position().map(|p|p.0),"actualCurrentSecondPairIndex":x.frontier.position().map(|p|p.1),"actualPairTraversal":"ascending-rank-position-sum","actualOrderedSourceOccurrenceIds":x.ids}));continue;}if let Some((a,b))=x.next(){if pair(scene,revision,&a,&b){reused+=1;}else{remaining-=1;compared+=1;}if x.left()>0{active.push_back((rank,x));}}}
  Ok(json!({"actualFreshSourcePairComparisons":compared,"actualReusedOrEquivalentSourcePairs":reused,"actualResourceDeferredScopeComparisons":deferred,"actualFreshComparisonWorkRemaining":remaining,"deferredComparisonsNotNegativeEvidence":true}))
 }

@@ -38,6 +38,19 @@ fn source_pins(v:&Value)->BTreeSet<String>{
     v.as_array().into_iter().flatten().flat_map(|r|r["sourceSha256"].as_str().into_iter().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).filter(|p|hex(p)).map(str::to_owned).collect()
 }
 fn source_roots(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(|r|hash(&json!(["original-procedure-source-root",r]))).collect()}
+/// Value-free original source cohorts for execution reliability. The
+/// separately labeled owner request supplies lineage only, never a source
+/// observation, independent behavior verdict, or operational authority.
+pub fn strategy_source_cohort(pins:&Value,owner:&Value)->Option<BTreeSet<String>>{
+    let mut content=source_pins(pins);let mut roots=source_roots(pins);
+    if owner["schema"]=="asterion.control.registered-owner-request-lineage/1"&&owner["actualOwnerRequestLineageOnly"]==true&&owner["independentOutcomeEvidenceEstablished"]==false&&owner["externalEffectsAuthorized"]==false{
+        if let (Some(root),Some(pin))=(owner["sourceRoot"].as_str().filter(|r|r.strip_prefix("utterance:").is_some_and(hex)),owner["sourceSha256"].as_str().filter(|p|hex(p))){
+            roots.insert(hash(&json!(["original-procedure-source-root",root])));content.insert(pin.to_owned());
+        }
+    }
+    if content.is_empty()||roots.is_empty(){return None;}
+    Some(content.into_iter().map(|p|format!("content:{p}")).chain(roots.into_iter().map(|r|format!("root:{r}"))).collect())
+}
 fn sealed(v:&Value)->bool{v["digest"].as_str()==Some(hash(&v["body"]).as_str())}
 fn size(n:usize)->i64{i64::try_from(n).unwrap_or(i64::MAX)}
 
@@ -183,6 +196,7 @@ enum EvidenceKind{ExecutionReliability,IndependentBehavior}
 }
 fn episodes(history:&[Value],memory:&Value,current:&Value,skills:&Value,meter:&mut Meter<'_>)->Option<Vec<Episode>>{
     let current_content=source_pins(current);let current_roots=source_roots(current);
+    let current_cohort=strategy_source_cohort(current,&Value::Null);
     let assessments=behavior_assessments(memory,meter)?;let mut out=BTreeMap::<String,Episode>::new();
     for p in history{
         if !meter.take(1){return None;}
@@ -191,6 +205,7 @@ fn episodes(history:&[Value],memory:&Value,current:&Value,skills:&Value,meter:&m
         let content=source_pins(&b["originalSourcePins"]);if content.is_empty()||!content.is_disjoint(&current_content){continue;}
         let source_roots=source_roots(&b["originalSourcePins"]);
         if source_roots.is_empty()||!source_roots.is_disjoint(&current_roots){continue;}
+        if let (Some(prior),Some(now))=(strategy_source_cohort(&b["originalSourcePins"],&b["originalOwnerRequestLineage"]),current_cohort.as_ref()){if !prior.is_disjoint(now){continue;}}
         let topology=b.get("typedDependencyTopology").unwrap_or(&b["dependencyTopology"]);
         let n=b["stageRoles"].as_array().map_or(0,Vec::len);let edges=topology.as_array().map_or(0,Vec::len);
         if !meter.take(n.saturating_mul(n).saturating_add(edges)){return None;}
@@ -435,8 +450,8 @@ pub fn consolidate_witnesses(history:Vec<Value>,capacity:usize)->Vec<Value>{
         let b=&witness["body"];
         if !sealed(&witness)||b["schema"]!="asterion.control.actual-native-strategy-outcome-witness/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
         let Some(path)=b["mechanismPathDigest"].as_str().filter(|s|hex(s))else{continue;};
-        let content=source_pins(&b["originalSourcePins"]);let source=source_roots(&b["originalSourcePins"]);if content.is_empty()||source.is_empty(){continue;}
-        let mut coverage=BTreeMap::<String,u64>::new();let mut states=Vec::new();let source_identity=hash(&json!([content,source]));
+        let Some(cohort)=strategy_source_cohort(&b["originalSourcePins"],&b["originalOwnerRequestLineage"])else{continue;};
+        let mut coverage=BTreeMap::<String,u64>::new();let mut states=Vec::new();let source_identity=hash(&json!(cohort));
         coverage.insert(hash(&json!(["original-independent-procedure-source",source_identity])),3);
         for stage in b["stageRoles"].as_array().into_iter().flatten(){
             let Some(state)=stage["actualStageState"].as_str().filter(|s|matches!(*s,"completed"|"blocked"))else{continue;};

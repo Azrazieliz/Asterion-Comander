@@ -923,13 +923,14 @@ final class AssistantSession {
                     final boolean needsAcquisition=!referenceOnly&&(localWorkPlan!=null||ControlCognitivePresentation.nativeMechanismAcquisitionGoal(result)!=null);
                     String summary=ControlReviewedEvidence.summary(result,2000);
                     String measured=evidence.imageSummary(),frameEvidence=evidence.imageEvidence();
-                    JSONObject nextContext=result.optJSONObject("context");
+                    final boolean nativeSuspended="suspended".equals(result.opt("state"));
+                    JSONObject nextContext=nativeSuspended?null:result.optJSONObject("context");
                     ControlReviewedEvidence.Validation validation=evidence.validation();
                     final String plannedSnapshot=localWorkGoal==null?"":localWorkGoal.optString("snapshotDigest","");
                     final java.util.List<AssistantProjectSelection.RepositoryRef> acquisitionRepositories=validation.repositoryChoices().stream()
                         .filter(repository->plannedSnapshot.isEmpty()||plannedSnapshot.equals(repository.snapshotDigest())).collect(java.util.stream.Collectors.toList());
                     JSONObject retainedCandidate=null;
-                    if(retain&&nativeReturned&&!request.isCancelled()&&nextContext!=null&&!"suspended".equals(result.opt("state"))&&validation.current()){
+                    if(retain&&nativeReturned&&!request.isCancelled()&&nextContext!=null&&!nativeSuspended&&validation.current()){
                         try{retainedCandidate=ControlReviewedContinuation.create(project,target.id,response.id,nextContext,validation.durableContinuationPins(),result);}
                         catch(Exception invalid){retainedCandidate=null;}
                     }
@@ -1020,7 +1021,7 @@ final class AssistantSession {
                             boolean exactSpeech=projection.exactNativeSpeech(shown,nativeSpeechText);
                             response.nativeResponseLanguage=exactSpeech?nativeSpeechLanguage:"";response.nativeSpeechExpression=exactSpeech&&nativeSpeechExpression!=null?nativeSpeechExpression:"";
                             if(!frameEvidence.isEmpty())response.visualEvidence=frameEvidence;
-                            if(nextContext!=null&&nextContext.optJSONObject("knowledge")!=null&&nextContext.optJSONObject("selfModel")!=null){
+                            if(!nativeSuspended&&!"suspended".equals(deliveryState)&&nextContext!=null&&nextContext.optJSONObject("knowledge")!=null&&nextContext.optJSONObject("selfModel")!=null){
                                 reviewedCognition=nextContext;reviewedValidation=validation.historicalView();reviewedScope=scope;
                                 target.savedReviewedContinuation=retain?savedCandidate:null;
                                 response.reviewedResearchQuery=nativeSearch==null?"":nativeSearch;
@@ -1031,7 +1032,14 @@ final class AssistantSession {
                                 if(localWorkGoal!=null)response.reviewedLocalWorkRoot=localWorkGoal.optString("originalGoalSource",localWorkGoal.optString("sourceRoot",""));
                                 if(needsAcquisition&&!acquisitionRepositories.isEmpty()&&"unresolved".equals(deliveryState))
                                     reviewedAcquisition=new ReviewedAcquisitionLease(project,target.id,response.id,target.revision,acquisitionRepositories,validation,nextContext,localWorkPlan);
-                            }else reviewedResearchMessageId="";
+                            }else{
+                                // Retire the latest turn's possible action or
+                                // research offer. On suspension the earlier
+                                // current context/validation and exact saved
+                                // anchor remain untouched (they are rechecked
+                                // on the next original turn, never replayed).
+                                reviewedResearchMessageId="";
+                            }
                         }
                         status=stopped?"Stopped":projection.directMeasurement()?"Image measured locally":shown.settledLabel("Reviewed sources reasoned jointly","Reviewed evidence · objective incomplete");
                         save(app);changed();

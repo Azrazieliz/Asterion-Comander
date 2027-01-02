@@ -65,7 +65,7 @@ fn acceptance(q:&Value,a:&Value,objective:&str)->Result<Vec<Value>,String>{let m
  if out.len()<2{return Err("E_EVIDENCE: two distinct independently authored original behavior cases required".into());}Ok(out)
 }
 fn target_profile(a:&Value,f:&BTreeMap<String,String>)->Result<&'static str,String>{
- let target=a["targetLanguageSelection"]["selectedLanguage"].as_str().or_else(||a["targetLanguage"].as_str()).unwrap_or("");
+ let target=a["targetLanguageSelection"]["selectedLanguage"].as_str().filter(|v|!v.is_empty()).or_else(||a["targetLanguage"].as_str().filter(|v|!v.is_empty())).unwrap_or("");
  if target=="polyglot-direct"{
     let modules=a["directTargetModuleLanguages"].as_object().ok_or("E_SCOPE: exact mixed source language ownership required")?;
     let languages=modules.values().filter_map(Value::as_str).collect::<BTreeSet<_>>();
@@ -78,12 +78,69 @@ fn target_profile(a:&Value,f:&BTreeMap<String,String>)->Result<&'static str,Stri
  let profile=match target{"android-java"|"android-kotlin"=>"offline-gradle-android","rust"=>"offline-rust","python"=>"offline-python","javascript"=>"offline-node","typescript"=>"offline-typescript","java"=>"offline-java","kotlin"=>"offline-kotlin","c"=>"offline-c","cpp"=>"offline-cpp",_=>{
  if f.contains_key("settings.gradle")||f.contains_key("settings.gradle.kts"){"offline-gradle-android"}else if f.contains_key("Cargo.toml"){"offline-rust"}else if f.contains_key("tsconfig.json"){"offline-typescript"}else if f.contains_key("pyproject.toml"){"offline-python"}else if f.contains_key("pom.xml"){"offline-java"}else if f.contains_key("package.json"){"offline-node"}else if f.contains_key("CMakeLists.txt"){if f.keys().any(|p|p.ends_with(".cpp")||p.ends_with(".cc")){"offline-cpp"}else{"offline-c"}}else{return Err("E_SCOPE: actual source project verification toolchain unresolved".into());}}};Ok(profile)
 }
-/// Reuse the same source language inference for diagnostic and independent
-/// verification; repositories need not have a supported package manifest.
-fn source_target_profile(a:&Value,f:&BTreeMap<String,String>)->Result<&'static str,String>{match target_profile(a,f){Ok(v)=>Ok(v),Err(e)if a["targetLanguage"].is_null()&&a["targetLanguageSelection"]["selectedLanguage"].is_null()=>{let languages=f.keys().filter_map(|p|match p.rsplit_once('.')?.1{"py"=>Some("python"),"rs"=>Some("rust"),"js"|"mjs"|"cjs"=>Some("javascript"),"ts"|"tsx"|"mts"=>Some("typescript"),"java"=>Some("java"),"kt"|"kts"=>Some("kotlin"),"c"=>Some("c"),"cc"|"cpp"|"cxx"=>Some("cpp"),_=>None}).collect::<BTreeSet<_>>();if languages.len()!=1{return Err(e);}target_profile(&json!({"targetLanguage":languages.first()}),f)},Err(e)=>Err(e)}}
+/// Recognize actual named source languages, not a closed inventory of
+/// application domains. Build-script extensions are handled by their
+/// descriptors, not miscounted as application implementation languages.
+fn source_languages(f:&BTreeMap<String,String>)->BTreeSet<&'static str>{f.keys().filter_map(|p|{
+ let name=p.rsplit('/').next()?;if matches!(name,"settings.gradle.kts"|"build.gradle.kts"){return None;}
+ match name.rsplit_once('.')?.1{"py"|"pyw"=>Some("python"),"rs"=>Some("rust"),"js"|"mjs"|"cjs"|"jsx"=>Some("javascript"),"ts"|"tsx"|"mts"|"cts"=>Some("typescript"),"java"=>Some("java"),"kt"|"kts"=>Some("kotlin"),"c"=>Some("c"),"cc"|"cpp"|"cxx"=>Some("cpp"),_=>None}
+ }).collect()}
+/// A source-backed mixed build profile is available to arbitrary native
+/// generation or reviewed repositories, not just the predefined direct
+/// mixed generator. This only identifies an existing *proposed* compiler
+/// profile; it does not prove build configuration semantics or approve a
+/// command. A separate exact trusted worker approval/receipt is mandatory.
+fn declared_kotlin_maven_tool(pom:&str)->bool{
+ // A declaration is only evidence that this existing trusted profile is
+ // relevant, never proof that Maven actually configured or compiled it.
+ let mut rest=pom;let mut text=String::new();while let Some(at)=rest.find("<!--"){text.push_str(&rest[..at]);let Some(end)=rest[at+4..].find("-->")else{return false;};rest=&rest[at+4+end+3..];}text.push_str(rest);
+ let compact=text.chars().filter(|ch|!ch.is_whitespace()).collect::<String>();compact.contains("<artifactId>kotlin-maven-plugin</artifactId>")&&compact.contains("<groupId>org.jetbrains.kotlin</groupId>")
+}
+fn manifest_mixed_profile(f:&BTreeMap<String,String>,languages:&BTreeSet<&str>)->Result<Option<&'static str>,String>{
+ let jvm=BTreeSet::from(["java","kotlin"]);let cabi=BTreeSet::from(["c","cpp"]);let web=BTreeSet::from(["javascript","typescript"]);
+ let root_descriptors=f.keys().filter(|p|!p.contains('/')).filter_map(|p|match p.as_str(){"pom.xml"=>Some("jvm"),"CMakeLists.txt"=>Some("cabi"),"tsconfig.json"|"package.json"=>Some("web"),"settings.gradle"|"settings.gradle.kts"|"build.gradle"|"build.gradle.kts"=>Some("gradle"),"Cargo.toml"=>Some("rust"),"pyproject.toml"=>Some("python"),_=>None}).collect::<BTreeSet<_>>();
+ let compatible=|kind|root_descriptors==BTreeSet::from([kind]);
+ if root_descriptors.len()>1{return Err("E_SCOPE: competing original root build descriptors require explicit reviewed toolchain".into());}
+ // Do not reinterpret unrelated auxiliary sources as a direct mixed ABI.
+ // Existing single-root package admission remains available.
+ if languages!=&jvm&&languages!=&cabi&&languages!=&web{return Ok(None);}
+ if languages==&jvm&&compatible("jvm")&&f.get("pom.xml").is_some_and(|pom|declared_kotlin_maven_tool(pom))&&f.keys().any(|p|p.ends_with(".kt")){
+  // Kotlin source must be present in addition to Java. Maven's actual
+  // Kotlin integration/dependencies are established only by trusted build.
+  return Ok(Some("offline-direct-jvm-mixed"));
+ }
+ if languages==&cabi&&compatible("cabi")&&f.contains_key("CMakeLists.txt"){return Ok(Some("offline-direct-cabi-mixed"));}
+ if languages==&web&&compatible("web")&&f.contains_key("package.json")&&f.contains_key("tsconfig.json"){
+  // tsc alone cannot establish JS participation when the actual selected
+  // config does not admit it. No guessed inherited config or package script.
+  if let(Ok(ts),Ok(package))=(serde_json::from_str::<Value>(&f["tsconfig.json"]),serde_json::from_str::<Value>(&f["package.json"])){if ts.is_object()&&package.is_object()&&(ts["compilerOptions"]["allowJs"]==true||ts["compilerOptions"]["checkJs"]==true&&ts["compilerOptions"]["allowJs"]!=false){return Ok(Some("offline-direct-web-mixed"));}}
+ }
+ // Gradle may legitimately contain Java and Kotlin application sources;
+ // preserve the existing explicit Gradle/Android manifest profile rather
+ // than misclassifying the project as direct Maven.
+ if languages==&jvm&&compatible("gradle")&&(f.contains_key("settings.gradle")||f.contains_key("settings.gradle.kts")){return Ok(None);}
+ Err("E_SCOPE: mixed source build profile unresolved; exact compatible root build descriptor required".into())
+}
+/// Reuse the same source language/manifest inference for actual diagnostic
+/// and independent verification. An explicit reviewed target remains the
+/// authority; never replace it with a guessed toolchain.
+fn source_target_profile(a:&Value,f:&BTreeMap<String,String>)->Result<&'static str,String>{
+ let explicit=a["targetLanguageSelection"]["selectedLanguage"].as_str().filter(|v|!v.is_empty()).or_else(||a["targetLanguage"].as_str().filter(|v|!v.is_empty()));
+ let languages=source_languages(f);
+ if let Some(target)=explicit{
+  // Preserve explicit direct module ownership when supplied; an explicit
+  // generic mixed target without such metadata may still be resolved by
+  // the actual compatible project descriptor (not a guessed language).
+  if target=="polyglot-direct"&&a["directTargetModuleLanguages"].is_null(){return manifest_mixed_profile(f,&languages)?.ok_or("E_SCOPE: original direct mixed target toolchain unresolved".into());}
+  return target_profile(a,f);
+ }
+ if languages.len()>1{if let Some(profile)=manifest_mixed_profile(f,&languages)?{return Ok(profile);}}
+ match target_profile(a,f){Ok(v)=>Ok(v),Err(e)=>{if languages.len()!=1{return Err(e);}target_profile(&json!({"targetLanguage":languages.first()}),f)}}
+}
 fn seal(body:&Value)->Result<Value,String>{let text=serde_json::to_string(body).map_err(|e|e.to_string())?;Ok(json!({"body":body,"planJson":text,"planSha256":adapter::sha(&text)}))}
 fn open(plan:&Value,b:&mut Budget,c:&AtomicBool)->Result<(Value,BTreeMap<String,String>),String>{b.memory(plan)?;let text=plan["planJson"].as_str().filter(|s|!s.is_empty()).ok_or("E_SCOPE: exact worker build plan bytes")?;let body:Value=serde_json::from_str(text).map_err(|_|"E_TYPE: exact worker build plan bytes")?;
  if plan["planSha256"]!=adapter::sha(&text)||plan["body"]!=body||body["schema"]!=PLAN||body["ownerApprovalRequired"]!=true||body["newBuildAuthorized"]!=false||body["externalEffectsAuthorized"]!=false||body["productionActivationAuthorized"]!=false||body["publicationAuthorized"]!=false{return Err("E_INTEGRITY: exact reviewed worker plan changed".into());}
+ if body["actualPriorAssessmentPhase"].is_null()&&!body["previousWorkerCompilerProfileSha256"].is_null()&&body["previousWorkerProfileSha256"].is_null(){return Err("E_INTEGRITY: compiler-only profile requires reviewed fresh assessment".into());}
  let f=adapter::sources_admitted(&body["candidateSourceFiles"],b,c,false)?;let manifest=json!(adapter::manifest(&f));if body["candidateSourceManifest"]!=manifest||body["candidateSourceManifestSha256"]!=adapter::sha(&manifest.to_string()){return Err("E_INTEGRITY: candidate source inventory changed".into());}if !body["diagnosticMode"].is_null(){if body["diagnosticMode"]!=DIAGNOSTIC_MODE||body["independentBehaviorQualificationPermitted"]!=false||body["independentProbePlan"]!=json!([])||!body["candidateDerivedSelfAssessment"].is_null()||!body["originalDiagnosticSourceManifest"].is_object()||body["originalDiagnosticRepositoryIdentity"]["sourceManifest"]!=body["originalDiagnosticSourceManifest"]||body["generation"]==0&&body["candidateSourceManifest"]!=body["originalDiagnosticSourceManifest"]||(body["candidateArtifactDigest"]!=digest("control.original-repository-diagnostic-source-identity",&body["originalDiagnosticRepositoryIdentity"])?&&!(body["actualGeneratedCandidateDiagnosticOnly"]==true&&body["candidateArtifactDigest"].as_str().is_some_and(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit()))&&body["candidateArtifactDigest"]==body["originalDiagnosticRepositoryIdentity"]["actualOriginalCandidateArtifactDigest"])){return Err("E_INTEGRITY: exact original compiler diagnostic-only plan changed".into());}}else if body["independentProbePlan"].as_array().is_none_or(|rows|rows.len()<2){return Err("E_EVIDENCE: original independently authored behavior plan required".into());}if !body["behaviorProbeRole"].is_null()&&(body["behaviorProbeRole"]!="development-regression"||body["freshIndependentOriginalBehaviorAssessmentRequired"]!=true||!body["diagnosticMode"].is_null()||body["generation"]==0&&body["actualInitialAssessmentReusesOriginalCaseMaterial"]!=true){return Err("E_INTEGRITY: reused behavior probe authority changed".into());}if !body["retainedOriginalSourceIncumbent"].is_null(){let history=body["priorCompilerAndBehaviorReceipts"].as_array().ok_or("E_SCOPE: original retained incumbent source lineage")?;revision_incumbent::reopen(&body,&f,history)?;}causal_review::validate(&body)?;validate_fresh_phase(&body)?;Ok((body,f))}
 const DIAGNOSTIC_MODE:&str="original-source-compiler-diagnostics-only";
 /// Original source can reach the authorized compiler before a new native
@@ -93,7 +150,7 @@ const DIAGNOSTIC_MODE:&str="original-source-compiler-diagnostics-only";
 /// needs exact existing owner/worker approval.
 fn original_diagnostic_plan(snapshot:&Value,objective:&str,obligations:&Value,target:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  if objective.trim().is_empty(){return Err("E_SCOPE: original diagnostic objective required".into());}let f=adapter::sources_admitted(&snapshot["files"],b,c,true)?;let manifest=adapter::manifest(&f);
- let selected=target.as_str().filter(|s|!s.is_empty());let profile=match target_profile(&json!({"targetLanguage":selected}),&f){Ok(v)=>v,Err(e)if selected.is_none()=>{let languages=f.keys().filter_map(|p|{let ext=p.rsplit_once('.')?.1;match ext{"py"=>Some("python"),"rs"=>Some("rust"),"js"|"mjs"|"cjs"=>Some("javascript"),"ts"|"tsx"|"mts"=>Some("typescript"),"java"=>Some("java"),"kt"|"kts"=>Some("kotlin"),"c"=>Some("c"),"cc"|"cpp"|"cxx"=>Some("cpp"),_=>None}}).collect::<BTreeSet<_>>();if languages.len()!=1{return Err(e);}target_profile(&json!({"targetLanguage":languages.first()}),&f)?},Err(e)=>return Err(e)};
+ let selected=target.as_str().filter(|s|!s.is_empty());let profile=source_target_profile(&json!({"targetLanguage":selected}),&f)?;
  let original_identity=json!({"repositoryId":snapshot["repositoryId"],"revision":snapshot["revision"],"sourceManifest":manifest});let source_digest=digest("control.original-repository-diagnostic-source-identity",&original_identity)?;let body=json!({"schema":PLAN,"originalObjective":objective,"originalObjectiveSha256":adapter::sha(objective),"originalObligationContract":obligations,"candidateArtifactDigest":source_digest,"originalDiagnosticRepositoryIdentity":original_identity,"originalDiagnosticSourceManifest":manifest,"diagnosticMode":DIAGNOSTIC_MODE,"independentBehaviorQualificationPermitted":false,"generation":0,"candidateSourceManifest":manifest,"candidateSourceManifestSha256":adapter::sha(&json!(manifest).to_string()),"candidateSourceFiles":adapter::pack(&f),"independentProbePlan":[],"requiredWorkerProfileKind":profile,"priorCompilerAndBehaviorReceipts":[],"previouslyMatchedOriginalProbeIds":[],"ownerApprovalRequired":true,"newBuildAuthorized":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});seal(&body)
 }
 /// A reviewed generated source candidate can enter exact compile-only
@@ -127,10 +184,26 @@ fn prepare(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{let a=sel
   body["candidateDerivedSelfAssessment"]=json!({"publicModule":"control_app.self_assessment","scenarioPath":"control_app/derived_scenarios.json","scenarioSha256":adapter::sha(scenario),"runnerPath":"control_app/self_assessment.py","runnerSha256":adapter::sha(&f["control_app/self_assessment.py"]),"independentOriginalAcceptanceEvidence":false,"candidateCannotChooseVerificationCommand":true});
  }
  seal(&body)}
+/// Reopen the compiler-only identity carried by the exact worker receipt.
+/// Legacy receipts have no such identity; they still require the complete
+/// previous full worker profile and cannot silently switch evaluators.
+fn worker_compiler_profile_pin(r:&Value)->Result<Option<String>,String>{
+ let profile=&r["workerCompilerProfile"];let declared=&r["workerCompilerProfileSha256"];let raw=&r["workerCompilerProfileJson"];
+ if profile.is_null()&&declared.is_null()&&raw.is_null(){return Ok(None);}
+ let pin=declared.as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_INTEGRITY: exact actual worker compiler toolchain identity")?;
+ if !profile.is_object()||profile["schema"]!="asterion.control.immutable-compiler-toolchain/1"||profile["kind"]!=r["workerProfileKind"]||profile["image"]!=r["workerImageDigest"]||profile["compiler"]!=r["compiler"]||profile["runnerPolicy"]!="asterion.control.whole-project-isolated-container-v1"||!profile["timeoutSeconds"].as_u64().is_some_and(|v|(1..=900).contains(&v))||!profile["memoryMiB"].as_u64().is_some_and(|v|(128..=8192).contains(&v))||profile["compileSteps"].as_array().is_none_or(|steps|steps.is_empty()||steps.iter().any(|argv|argv.as_array().is_none_or(|args|args.is_empty()||args.iter().any(|arg|arg.as_str().is_none_or(str::is_empty)))))||raw.as_str().is_none_or(|text|adapter::sha(text)!=pin||serde_json::from_str::<Value>(text).ok().as_ref()!=Some(profile)){return Err("E_INTEGRITY: actual worker compiler toolchain bytes changed".into());}
+ Ok(Some(pin.into()))
+}
+fn worker_phase_profile_matches(r:&Value,body:&Value)->Result<(),String>{
+ let profile=nonempty(r,"workerProfileSha256")?;if profile.len()!=64||!profile.bytes().all(|b|b.is_ascii_hexdigit())||body.get("previousWorkerProfileSha256").is_some_and(|v|v!=&r["workerProfileSha256"]){return Err("E_INTEGRITY: actual worker verification profile changed between source generations".into());}
+ let compiler=worker_compiler_profile_pin(r)?;
+ if body.get("previousWorkerCompilerProfileSha256").is_some_and(|v|v.as_str()!=compiler.as_deref()){return Err("E_INTEGRITY: actual worker compiler toolchain changed between assessment phases".into());}
+ Ok(())
+}
 fn receipt(q:&Value,plan:&Value,body:&Value)->Result<Value,String>{let supplied=&q["workerObservation"];let text=nonempty(supplied,"receiptJson")?;let r:Value=serde_json::from_str(&text).map_err(|_|"E_TYPE: exact retained worker receipt JSON")?;
  if supplied["receiptSha256"]!=adapter::sha(&text)||supplied["body"]!=r||r["schema"]!="asterion.control.isolated-project-verification-observation/1"||r["approvedPlanSha256"]!=plan["planSha256"]||r["sourceManifest"]!=body["candidateSourceManifest"]||r["workerProfileKind"]!=body["requiredWorkerProfileKind"]||r["runnerKind"]!="isolated_container"||r["newBuildAuthorized"]!=false||r["originalRepositoryModified"]!=false||r["publicationAuthorized"]!=false||r["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact previous isolated worker observation does not match candidate plan".into());}
  let diagnostic=body["diagnosticMode"]==DIAGNOSTIC_MODE;if diagnostic{if r["diagnosticOnly"]!=true||!r["independentAcceptanceExitCode"].is_null()||r["probeOutcomes"]!=json!([])||!r["candidateDerivedAssessmentObservation"].is_null(){return Err("E_INTEGRITY: compiler diagnostic-only receipt reported nonauthorized independent execution".into());}}else if r["diagnosticOnly"]==true{return Err("E_INTEGRITY: independent behavior plan returned a diagnostic-only receipt".into());}
- let profile=nonempty(&r,"workerProfileSha256")?;if profile.len()!=64||!profile.bytes().all(|b|b.is_ascii_hexdigit())||body.get("previousWorkerProfileSha256").is_some_and(|v|v!=&r["workerProfileSha256"]){return Err("E_INTEGRITY: actual worker verification profile changed between source generations".into());}
+ worker_phase_profile_matches(&r,body)?;
  if let Some(self_assessment)=r.get("candidateDerivedAssessmentObservation").filter(|v|!v.is_null()){
   let declared=&body["candidateDerivedSelfAssessment"];if declared.is_null()||self_assessment["originalScenarioSha256"]!=declared["scenarioSha256"]||self_assessment["originalRunnerSha256"]!=declared["runnerSha256"]||self_assessment["actualExitCode"].as_i64().is_none()||self_assessment["independentOriginalAcceptanceEstablished"]!=false||self_assessment["candidateOutputIsIndependentOracle"]!=false{return Err("E_INTEGRITY: actual candidate-derived scenario observation changed".into());}
  }
@@ -150,11 +223,17 @@ fn fresh_phase(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  if !diagnostic{let actual=observed["probeOutcomes"].as_array().ok_or("E_SCOPE: previous observed development outcomes")?;let expected=body["independentProbePlan"].as_array().ok_or("E_SCOPE: prior development probes")?;if actual.len()!=expected.len()||observed["independentAcceptanceExitCode"]!=0||expected.iter().any(|p|actual.iter().filter(|r|r["probeId"]==p["id"]).count()!=1||actual.iter().find(|r|r["probeId"]==p["id"]).is_none_or(|r|!actual_matches(&p["body"]["entry"],&p["body"]["expected"],&r["actual"]))){return Err("E_EVIDENCE: actual prior regression outcomes have not all been restored".into());}}
  let objective=nonempty(&body,"originalObjective")?;let new_doc=&q["independentEvaluationDocument"];let root=nonempty(new_doc,"sourceRoot")?;let pin=nonempty(new_doc,"sha256")?;let mut earlier=BTreeSet::<(String,String)>::new();for witness in body["actualPriorAssessmentPhase"]["body"]["actualPriorAssessmentSourceWitnesses"].as_array().into_iter().flatten(){let source=nonempty(witness,"sourceRoot")?;let digest=nonempty(witness,"sourceSha256")?;earlier.insert((source,digest));}for p in body["independentProbePlan"].as_array().into_iter().flatten(){let e=&p["body"]["originalEvidence"];earlier.insert((nonempty(e,"sourceRoot")?,nonempty(e,"sourceSha256")?));}
  if earlier.iter().any(|(source,digest)|source==&root||digest==&pin){return Err("E_PROVENANCE: previous observation or development document cannot be reused as fresh independent assessment".into());}
- let probes=acceptance(q,&body,&objective)?;let prior_phase=json!({"schema":"asterion.control.actual-prior-source-assessment-phase/1","actualOriginalObjectiveSha256":body["originalObjectiveSha256"],"actualPriorReviewedPlanSha256":prior["planSha256"],"actualPriorWorkerReceiptSha256":q["workerObservation"]["receiptSha256"],"actualPriorWorkerProfileSha256":observed["workerProfileSha256"],"actualPriorSourceManifest":body["candidateSourceManifest"],"actualPriorCompilerExitCode":observed["exitCode"],"actualPriorAcceptanceExitCode":observed["independentAcceptanceExitCode"],"actualPriorPhaseRole":if diagnostic{"compiler-diagnostic-only"}else{"development-regression"},"actualPriorGeneration":body["generation"],"actualPriorRecoverableIncumbentDigest":body["retainedOriginalSourceIncumbent"]["digest"],"actualPriorAssessmentSourceWitnesses":earlier.iter().map(|(root,sha)|json!({"sourceRoot":root,"sourceSha256":sha})).collect::<Vec<_>>(),"actualEarlierAssessmentPhaseDigest":body["actualPriorAssessmentPhase"]["digest"],"actualFreshIndependentSourceRoot":root,"actualFreshIndependentSourceSha256":pin,"actualPriorReceiptAuthenticatedByNative":false,"externalEffectsAuthorized":false});
+ let probes=acceptance(q,&body,&objective)?;let prior_phase=json!({"schema":"asterion.control.actual-prior-source-assessment-phase/1","actualOriginalObjectiveSha256":body["originalObjectiveSha256"],"actualPriorReviewedPlanSha256":prior["planSha256"],"actualPriorWorkerReceiptSha256":q["workerObservation"]["receiptSha256"],"actualPriorWorkerProfileSha256":observed["workerProfileSha256"],"actualPriorWorkerCompilerProfileSha256":worker_compiler_profile_pin(&observed)?,"actualPriorSourceManifest":body["candidateSourceManifest"],"actualPriorCompilerExitCode":observed["exitCode"],"actualPriorAcceptanceExitCode":observed["independentAcceptanceExitCode"],"actualPriorPhaseRole":if diagnostic{"compiler-diagnostic-only"}else{"development-regression"},"actualPriorGeneration":body["generation"],"actualPriorRecoverableIncumbentDigest":body["retainedOriginalSourceIncumbent"]["digest"],"actualPriorAssessmentSourceWitnesses":earlier.iter().map(|(root,sha)|json!({"sourceRoot":root,"sourceSha256":sha})).collect::<Vec<_>>(),"actualEarlierAssessmentPhaseDigest":body["actualPriorAssessmentPhase"]["digest"],"actualFreshIndependentSourceRoot":root,"actualFreshIndependentSourceSha256":pin,"actualPriorReceiptAuthenticatedByNative":false,"externalEffectsAuthorized":false});
  let mut next=body.clone();if let Some(row)=next.as_object_mut(){for key in ["diagnosticMode","actualGeneratedCandidateDiagnosticOnly","independentBehaviorQualificationPermitted","behaviorProbeRole","actualInitialAssessmentReusesOriginalCaseMaterial","freshIndependentOriginalBehaviorAssessmentRequired","pendingActualCompilerRevisionEdge","retainedOriginalSourceIncumbent","sourceRepairDigest","previousReviewedPlanSha256"]{row.remove(key);}}
- next["generation"]=json!(0);next["independentProbePlan"]=json!(probes);next["priorCompilerAndBehaviorReceipts"]=json!([]);next["previouslyMatchedOriginalProbeIds"]=json!([]);next["previousWorkerProfileSha256"]=observed["workerProfileSha256"].clone();next["actualPriorAssessmentPhase"]=json!({"body":prior_phase,"digest":digest("control.actual-prior-source-assessment-phase",&prior_phase)?});let ui=source_ui_review::plan(&files,&objective,&next["originalObligationContract"],b.memory_limit());if !ui.is_null(){next["sourceBoundUiRuntimeReviewPlan"]=ui;}validate_fresh_phase(&next)?;b.memory(&next)?;seal(&next)
+ next["generation"]=json!(0);next["independentProbePlan"]=json!(probes);next["priorCompilerAndBehaviorReceipts"]=json!([]);next["previouslyMatchedOriginalProbeIds"]=json!([]);if let Some(row)=next.as_object_mut(){row.remove("previousWorkerProfileSha256");row.remove("previousWorkerCompilerProfileSha256");}
+ if let Some(compiler)=worker_compiler_profile_pin(&observed)?{next["previousWorkerCompilerProfileSha256"]=json!(compiler);}else{next["previousWorkerProfileSha256"]=observed["workerProfileSha256"].clone();}
+ next["actualPriorAssessmentPhase"]=json!({"body":prior_phase,"digest":digest("control.actual-prior-source-assessment-phase",&prior_phase)?});let ui=source_ui_review::plan(&files,&objective,&next["originalObligationContract"],b.memory_limit());if !ui.is_null(){next["sourceBoundUiRuntimeReviewPlan"]=ui;}validate_fresh_phase(&next)?;b.memory(&next)?;seal(&next)
 }
-fn validate_fresh_phase(body:&Value)->Result<(),String>{let p=&body["actualPriorAssessmentPhase"];if p.is_null(){return Ok(());}let row=&p["body"];if row["schema"]!="asterion.control.actual-prior-source-assessment-phase/1"||p["digest"]!=digest("control.actual-prior-source-assessment-phase",row)?||row["actualOriginalObjectiveSha256"]!=body["originalObjectiveSha256"]||row["actualPriorCompilerExitCode"]!=0||!matches!(row["actualPriorPhaseRole"].as_str(),Some("compiler-diagnostic-only"|"development-regression"))||row["externalEffectsAuthorized"]!=false||!body["diagnosticMode"].is_null()||body["generation"]==0&&row["actualPriorSourceManifest"]!=body["candidateSourceManifest"]||body["generation"]!=0&&body["priorCompilerAndBehaviorReceipts"][0]["sourceManifest"]!=row["actualPriorSourceManifest"]{return Err("E_INTEGRITY: exact prior source assessment phase changed".into());}for p in body["independentProbePlan"].as_array().into_iter().flatten(){let e=&p["body"]["originalEvidence"];if e["sourceRoot"]!=row["actualFreshIndependentSourceRoot"]||e["sourceSha256"]!=row["actualFreshIndependentSourceSha256"]||row["actualPriorAssessmentSourceWitnesses"].as_array().into_iter().flatten().any(|prior|prior["sourceRoot"]==e["sourceRoot"]||prior["sourceSha256"]==e["sourceSha256"]){return Err("E_PROVENANCE: prior assessment reused in fresh source phase".into());}}Ok(())}
+fn validate_fresh_phase(body:&Value)->Result<(),String>{let p=&body["actualPriorAssessmentPhase"];if p.is_null(){return Ok(());}let row=&p["body"];if row["schema"]!="asterion.control.actual-prior-source-assessment-phase/1"||p["digest"]!=digest("control.actual-prior-source-assessment-phase",row)?||row["actualOriginalObjectiveSha256"]!=body["originalObjectiveSha256"]||row["actualPriorCompilerExitCode"]!=0||!matches!(row["actualPriorPhaseRole"].as_str(),Some("compiler-diagnostic-only"|"development-regression"))||row["externalEffectsAuthorized"]!=false||!body["diagnosticMode"].is_null()||body["generation"]==0&&row["actualPriorSourceManifest"]!=body["candidateSourceManifest"]||body["generation"]!=0&&body["priorCompilerAndBehaviorReceipts"][0]["sourceManifest"]!=row["actualPriorSourceManifest"]{return Err("E_INTEGRITY: exact prior source assessment phase changed".into());}
+ let prior_compiler=&row["actualPriorWorkerCompilerProfileSha256"];
+ if prior_compiler.is_null(){if body["generation"]==0&&body["previousWorkerProfileSha256"]!=row["actualPriorWorkerProfileSha256"]{return Err("E_INTEGRITY: legacy fresh source phase requires exact full previous worker profile".into());}}
+ else if !prior_compiler.as_str().is_some_and(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))||body["previousWorkerCompilerProfileSha256"]!=*prior_compiler||body["generation"]==0&&!body["previousWorkerProfileSha256"].is_null()||body["generation"]!=0&&body["previousWorkerProfileSha256"].is_null(){return Err("E_INTEGRITY: fresh source phase changed exact compiler identity or same-phase worker profile".into());}
+ for p in body["independentProbePlan"].as_array().into_iter().flatten(){let e=&p["body"]["originalEvidence"];if e["sourceRoot"]!=row["actualFreshIndependentSourceRoot"]||e["sourceSha256"]!=row["actualFreshIndependentSourceSha256"]||row["actualPriorAssessmentSourceWitnesses"].as_array().into_iter().flatten().any(|prior|prior["sourceRoot"]==e["sourceRoot"]||prior["sourceSha256"]==e["sourceSha256"]){return Err("E_PROVENANCE: prior assessment reused in fresh source phase".into());}}Ok(())}
 fn python_ident(s:&str)->bool{!s.is_empty()&&s.len()<=128&&s.bytes().next().is_some_and(|b|b.is_ascii_alphabetic()||b==b'_')&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_')}
 fn portable_procedure(plan:&Value,body:&Value,observation:&Value,r:&Value)->Result<Option<Value>,String>{
  if body["behaviorProbeRole"]=="development-regression"||body["requiredWorkerProfileKind"]!="offline-python"||r["exitCode"]!=0||r["independentAcceptanceExitCode"]!=0{return Ok(None);}
@@ -361,6 +440,24 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{let mut b=Budget
 #[cfg(test)]
 mod source_candidate_admission_tests{
  use super::*;
+ #[test]
+ fn exact_manifest_informs_existing_mixed_compiler_profile(){
+  let files=|paths:&[(&str,&str)]|paths.iter().map(|(p,s)|(p.to_string(),s.to_string())).collect::<BTreeMap<_,_>>();
+  let source=Value::Null;
+  let cabi=files(&[("CMakeLists.txt","project(example LANGUAGES C CXX)"),("invoke.c",""),("peer.cc","")]);
+  assert_eq!(source_target_profile(&source,&cabi).unwrap(),"offline-direct-cabi-mixed");
+  assert_eq!(source_target_profile(&json!({"targetLanguage":"polyglot-direct"}),&cabi).unwrap(),"offline-direct-cabi-mixed");
+  let mut conflict=cabi.clone();conflict.insert("Cargo.toml".into(),"".into());assert!(source_target_profile(&source,&conflict).is_err());
+  assert_eq!(source_target_profile(&json!({"targetLanguage":"cpp"}),&conflict).unwrap(),"offline-cpp");
+  let jvm=files(&[("pom.xml","<project><build><plugins><plugin><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-maven-plugin</artifactId></plugin></plugins></build></project>"),("src/main/java/A.java",""),("src/main/kotlin/B.kt","")]);
+  assert_eq!(source_target_profile(&source,&jvm).unwrap(),"offline-direct-jvm-mixed");
+  let mut no_plugin=jvm.clone();no_plugin.insert("pom.xml".into(),"<!-- <groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-maven-plugin</artifactId> -->".into());assert!(source_target_profile(&source,&no_plugin).is_err());
+  let mut web=files(&[("package.json","{}"),("tsconfig.json",r#"{"compilerOptions":{"allowJs":true}}"#),("lib.mjs",""),("main.ts","")]);
+  assert_eq!(source_target_profile(&source,&web).unwrap(),"offline-direct-web-mixed");web.insert("tsconfig.json".into(),"{}".into());assert!(source_target_profile(&source,&web).is_err());
+  let gradle=files(&[("settings.gradle.kts",""),("build.gradle.kts",""),("src/A.java",""),("src/B.kt","")]);assert_eq!(source_target_profile(&source,&gradle).unwrap(),"offline-gradle-android");
+  let auxiliary=files(&[("Cargo.toml",""),("src/main.rs",""),("scripts/check.py","")]);assert_eq!(source_target_profile(&source,&auxiliary).unwrap(),"offline-rust");
+  let singleton=files(&[("main.py", "")]);assert_eq!(source_target_profile(&source,&singleton).unwrap(),"offline-python");
+ }
  #[test]
  fn exact_source_representations_remain_selectable(){
   let candidates=[json!({"candidateSourceFiles":[{"path":"src/main.rs"}]}),json!({"isolatedSourceTransaction":{"sourceEdits":[{"path":"lib.py"}]}}),json!({"isolatedSourceTransaction":null,"actualSourceTransaction":{"sourceEdits":[]},"sourceProposal":{"sourceEdits":[{"path":"b.py"}]}})];

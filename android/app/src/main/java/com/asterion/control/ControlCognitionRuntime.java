@@ -3312,6 +3312,14 @@ public final class ControlCognitionRuntime {
         if(!discussion.current()){discussion.close();throw new SecurityException("work_manifestation_invocation_changed");}
         return discussion;
     }
+    /** A suspended native reply is useful presentational evidence, never
+     * a new committed context. Removing the alias does not touch the exact
+     * predecessor or its separately reviewed proof. */
+    static JSONObject retireSuspendedReviewedContext(JSONObject answer)throws Exception{
+        if(!"suspended".equals(answer.opt("state")))throw new SecurityException("reviewed_suspension_required");
+        answer.remove("context");
+        return answer.put("retention","reviewed-evidence-turn-scoped").put("externalEffectsAuthorized",false);
+    }
     JSONObject converseReviewedEvidence(JSONObject original,JSONObject context,JSONArray sources,
                                       java.util.function.BooleanSupplier current,boolean useSavedContext,
                                       java.util.function.BooleanSupplier cancelled)throws Exception{
@@ -3454,6 +3462,16 @@ public final class ControlCognitionRuntime {
         if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
         ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+        // The volatile native runner returns its input context on suspension,
+        // not a committed new discourse. It can be the exact same mutable
+        // object as the caller's last accepted context. Do not write current
+        // transition, model, research or project pins into that predecessor.
+        // The actual partial native result still reaches presentation; no new
+        // local-work offer, external action or memory publication is possible.
+        if("suspended".equals(answer.opt("state"))){
+            reviewedGoalOffers.remove(goalScope,pendingGoal);
+            return retireSuspendedReviewedContext(answer);
+        }
         // A reviewed source cannot invoke a provider. The exact direct owner
         // utterance can, however, request a live read-only catalog or a signed
         // proposal for separate owner review. Recheck all leases around the

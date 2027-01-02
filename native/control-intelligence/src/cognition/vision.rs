@@ -497,6 +497,53 @@ pub fn objective_relevance_borrowed(q:&Value,rgb:&[u8],c:&AtomicBool)->Result<Va
  if q.get("rgb").is_some(){return Err("E_INTEGRITY: duplicate borrowed visual source payload".into());}
  objective_relevance_impl(q,rgb,false,c)
 }
+/// A bounded search over ranked candidates must not spend its complete
+/// quantum on pairs involving only the highest-ranked candidate. Enumerate
+/// the unordered pair space by ascending sum of rank positions, with no
+/// materialized quadratic pair list. Each admitted pair is visited exactly
+/// once; the cursor retains exact remaining coverage.
+#[derive(Clone,Debug)]
+pub struct RankedPairFrontier{n:usize,rank:usize,first:usize,visited:usize}
+impl RankedPairFrontier{
+ pub fn new(n:usize)->Self{Self{n,rank:1,first:0,visited:0}}
+ pub fn remaining(&self)->usize{(self.n.saturating_mul(self.n.saturating_sub(1))/2).saturating_sub(self.visited)}
+ pub fn position(&self)->Option<(usize,usize)>{let mut r=self.rank;let mut i=self.first;while r<self.n.saturating_mul(2).saturating_sub(2){i=i.max(r.saturating_sub(self.n.saturating_sub(1)));if i<r-i&&r-i<self.n{return Some((i,r-i));}r+=1;i=0;}None}
+ pub fn next_pair(&mut self)->Option<(usize,usize)>{let(i,j)=self.position()?;self.rank=i+j;self.first=i+1;self.visited+=1;Some((i,j))}
+}
+/// Coordinate scope is usable across independent observers only when the
+/// producer records the exact original RGB byte digest and dimensions and
+/// the declared coordinate identity agrees. Legacy observer receipts
+/// remain valid but stay in their isolated coordinate namespaces.
+pub fn exact_original_relevance_scope(body:&Value)->Option<String>{
+ let raw=body["originalRasterSha256"].as_str().filter(|s|s.len()==64&&s.bytes().all(|v|v.is_ascii_hexdigit()))?;
+ let [w,h]=serde_json::from_value::<[u64;2]>(body["actualOriginalSourceRasterExtent"].clone()).ok()?;
+ if w==0||h==0||w.checked_mul(h)?.checked_mul(3).is_none(){return None;}
+ let scope=format!("native-original-rgb:{raw}:{w}x{h}");(body["actualOriginalSourceCoordinateIdentity"]==scope).then_some(scope)
+}
+/// Validate new-format observer region/union lineage and exact accounting.
+/// No observed score is treated as calibrated class, relation, or causality.
+pub fn exact_original_relevance_projection(body:&Value)->bool{
+ if exact_original_relevance_scope(body).is_none(){return false;}
+ let(Some(regions),Some(pairs))=(body["rankedRegionEvidence"].as_array(),body["rankedPairContextEvidence"].as_array())else{return false;};
+ let mut bounds=BTreeMap::new();for row in regions{
+  let Ok(b)=serde_json::from_value::<[f64;4]>(row["originalBox"].clone())else{return false;};
+  if !valid_box(&b)||row["regionId"].is_null()||bounds.insert(row["regionId"].to_string(),b).is_some()||["localObjectiveAlignment","wholeSceneAlignmentWithRegionRemoved","wholeSceneAlignmentSensitivity","combinedUncalibratedRelevance"].iter().any(|k|row[*k].as_f64().is_none_or(|v|!v.is_finite())){return false;}
+ }
+ let mut seen=BTreeSet::new();for pair in pairs{
+  let Some(ids)=pair["regionIds"].as_array().filter(|r|r.len()==2)else{return false;};let(mut a,mut b)=(ids[0].to_string(),ids[1].to_string());if a==b{return false;}if a>b{std::mem::swap(&mut a,&mut b);}let(Some(x),Some(y))=(bounds.get(&a),bounds.get(&b))else{return false;};
+  let union=[x[0].min(y[0]),x[1].min(y[1]),x[2].max(y[2]),x[3].max(y[3])];
+  if !seen.insert((a,b))||pair["relationEstablished"]!=false||serde_json::from_value::<[f64;4]>(pair["jointSourceExtent"].clone()).ok()!=Some(union)||["jointObjectiveAlignment","jointAlignmentAboveBestIndividual"].iter().any(|k|pair[*k].as_f64().is_none_or(|v|!v.is_finite())){return false;}
+ }
+ let n=regions.len()as u64;let total=n.saturating_mul(n.saturating_sub(1))/2;let(Some(proposed),Some(removal),Some(excluded),Some(pending))=(body["actualProposedRegionCount"].as_u64(),body["actualRegionRemovalContextUnavailableCount"].as_u64(),body["actualExaminedHighlyOverlappingPairCount"].as_u64(),body["actualUnexaminedPotentialPairCount"].as_u64())else{return false;};
+ body["wholeSceneAlignment"].as_f64().is_some_and(f64::is_finite)&&body["actualRegionsEvaluated"].as_u64()==Some(n)&&body["actualPairsEvaluated"].as_u64()==Some(pairs.len()as u64)&&n.checked_add(removal)==Some(proposed)&&(pairs.len()as u64).checked_add(excluded).and_then(|v|v.checked_add(pending))==Some(total)&&body["actualPairSearchCoverageComplete"]==(pending==0)&&body["unexaminedPairsNotNegativeEvidence"]==true
+}
+#[cfg(test)]
+mod original_relevance_fusion_tests{
+ use super::*;
+ fn body()->Value{let raw="a".repeat(64);let region=|id:u64,b:[f64;4]|json!({"regionId":id,"originalBox":b,"localObjectiveAlignment":0.3,"wholeSceneAlignmentWithRegionRemoved":0.2,"wholeSceneAlignmentSensitivity":0.1,"combinedUncalibratedRelevance":0.4});json!({"originalRasterSha256":raw,"actualOriginalSourceRasterExtent":[640,480],"actualOriginalSourceCoordinateIdentity":format!("native-original-rgb:{raw}:640x480"),"wholeSceneAlignment":0.3,"rankedRegionEvidence":[region(1,[0.1,0.2,0.3,0.4]),region(2,[0.5,0.1,0.8,0.4]),region(3,[0.4,0.6,0.6,0.8])],"rankedPairContextEvidence":[{"regionIds":[1,2],"jointSourceExtent":[0.1,0.1,0.8,0.4],"jointObjectiveAlignment":0.4,"jointAlignmentAboveBestIndividual":0.1,"relationEstablished":false}],"actualRegionsEvaluated":3,"actualPairsEvaluated":1,"actualProposedRegionCount":3,"actualRegionRemovalContextUnavailableCount":0,"actualExaminedHighlyOverlappingPairCount":0,"actualUnexaminedPotentialPairCount":2,"actualPairSearchCoverageComplete":false,"unexaminedPairsNotNegativeEvidence":true})}
+ #[test]fn exact_extent_and_pair_coverage(){let s=body();assert!(exact_original_relevance_projection(&s));assert_eq!(exact_original_relevance_scope(&s),Some(format!("native-original-rgb:{}:640x480","a".repeat(64))));let mut changed=s.clone();changed["actualOriginalSourceRasterExtent"]=json!([480,640]);assert!(!exact_original_relevance_projection(&changed));let mut changed=s.clone();changed["rankedPairContextEvidence"][0]["jointSourceExtent"][2]=json!(0.7);assert!(!exact_original_relevance_projection(&changed));let mut changed=s.clone();changed["rankedRegionEvidence"][2]["regionId"]=json!(2);assert!(!exact_original_relevance_projection(&changed));let mut changed=s.clone();changed["actualPairSearchCoverageComplete"]=json!(true);assert!(!exact_original_relevance_projection(&changed));let mut changed=s.clone();changed.as_object_mut().unwrap().remove("actualOriginalSourceRasterExtent");changed.as_object_mut().unwrap().remove("actualOriginalSourceCoordinateIdentity");assert_eq!(exact_original_relevance_scope(&changed),None);}
+ #[test]fn ranked_frontier_reaches_multiple_leading_objects_without_starvation(){let mut f=RankedPairFrontier::new(30);let prefix=(0..4).map(|_|f.next_pair().unwrap()).collect::<Vec<_>>();assert!(prefix.contains(&(1,2)));assert_eq!(f.remaining(),431);assert_eq!(f.position(),f.clone().next_pair());for n in 0..31{let mut f=RankedPairFrontier::new(n);let mut actual=BTreeSet::new();while let Some((a,b))=f.next_pair(){assert!(a<b&&b<n&&actual.insert((a,b)));}let expect=(0..n).flat_map(|i|(i+1..n).map(move|j|(i,j))).collect::<BTreeSet<_>>();assert_eq!(actual,expect);assert_eq!(f.remaining(),0);}}
+}
 fn objective_relevance_impl(q:&Value,rgb:&[u8],json_payload:bool,c:&AtomicBool)->Result<Value,String>{
  let objective=q["objective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_VISUAL_INPUT: original visual objective")?;
  let extent=|key:&str|q[key].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0).ok_or_else(||format!("E_VISUAL_INPUT: {key}"));
@@ -510,13 +557,13 @@ fn objective_relevance_impl(q:&Value,rgb:&[u8],json_payload:bool,c:&AtomicBool)-
  let global=dot(&image);let mut boxes=vec![];
  let supplied=q["regions"].is_array();
  if let Some(regions)=q["regions"].as_array(){
-  for row in regions{let b:[f64;4]=serde_json::from_value(row["box"].clone()).map_err(|_|"E_VISUAL_INPUT: supplied relevance region box")?;if !valid_box(&b){return Err("E_VISUAL_INPUT: invalid source region geometry".into());}boxes.push((b,row["id"].clone()));}
+  for (i,row) in regions.iter().enumerate(){let b:[f64;4]=serde_json::from_value(row["box"].clone()).map_err(|_|"E_VISUAL_INPUT: supplied relevance region box")?;if !valid_box(&b){return Err("E_VISUAL_INPUT: invalid source region geometry".into());}boxes.push((b,row.get("id").filter(|v|!v.is_null()).cloned().unwrap_or_else(||json!({"actualImplicitSourceRegionOrdinal":i}))));}
  }else{
   let limit=extent("regionLimit")?;let weight=q["proposalWeight"].as_f64().unwrap_or(0.5);
   let p=super::vision_proposals::query(&json!({"rgb96":full,"weights":[weight],"limit":limit,"grant":{"memoryBytes":available}}),c)?;
   for (i,row) in p["profiles"][0]["regions"].as_array().into_iter().flatten().enumerate(){let b:[f64;4]=serde_json::from_value(row["box"].clone()).map_err(|_|"E_VISUAL_INPUT: automatic relevance region box")?;boxes.push((b,json!(i)));}
  }
- let work=q["grant"]["regions"].as_u64().unwrap_or(64) as usize;if boxes.is_empty()||boxes.len()>work{return Err("E_RESOURCE: requested visual regions exceed explicit evaluation grant".into());}
+ let work=q["grant"]["regions"].as_u64().unwrap_or(64) as usize;if boxes.is_empty()||boxes.len()>work{return Err("E_RESOURCE: requested visual regions exceed explicit evaluation grant".into());}let mut region_ids=BTreeSet::new();if boxes.iter().any(|(_,id)|id.is_null()||!region_ids.insert(id.to_string())){return Err("E_VISUAL_INPUT: distinct original relevance region identities required".into());}
  let mut rows=vec![];
  for(b,id) in &boxes{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: source visual objective relevance".into());}
@@ -531,19 +578,19 @@ fn objective_relevance_impl(q:&Value,rgb:&[u8],json_payload:bool,c:&AtomicBool)-
   rows.push(json!({"regionId":id,"originalBox":b,"actualCropSha256":hash(&crop),"counterfactualRasterSha256":hash(&masked),"localObjectiveAlignment":local,"wholeSceneAlignmentWithRegionRemoved":global-sensitivity,"wholeSceneAlignmentSensitivity":sensitivity,"combinedUncalibratedRelevance":local+sensitivity}));
  }
  rows.sort_by(|a,b|b["combinedUncalibratedRelevance"].as_f64().unwrap_or(f64::NEG_INFINITY).total_cmp(&a["combinedUncalibratedRelevance"].as_f64().unwrap_or(f64::NEG_INFINITY)));
- let pair_budget=q["grant"]["pairs"].as_u64().unwrap_or(0)as usize;let mut pairs=vec![];
+ let pair_budget=q["grant"]["pairs"].as_u64().unwrap_or(0)as usize;let mut pairs=vec![];let mut frontier=RankedPairFrontier::new(rows.len());let mut excluded_overlap=0usize;
  // Pair-level union crops allow a relation-oriented question to attend to
  // two objects and their original intervening context. Pair ordering uses
  // the already evaluated individual evidence, not a task-specific label.
- 'outer:for i in 0..rows.len(){for j in i+1..rows.len(){if pairs.len()>=pair_budget{break 'outer;}if c.load(Ordering::Acquire){return Err("E_CANCELLED: visual pair objective relevance".into());}
-  let a:[f64;4]=serde_json::from_value(rows[i]["originalBox"].clone()).unwrap();let b:[f64;4]=serde_json::from_value(rows[j]["originalBox"].clone()).unwrap();if overlap_ratio(a,b)>0.85{continue;}
+ while pairs.len()<pair_budget{let Some((i,j))=frontier.next_pair()else{break;};if c.load(Ordering::Acquire){return Err("E_CANCELLED: visual pair objective relevance".into());}
+  let a:[f64;4]=serde_json::from_value(rows[i]["originalBox"].clone()).unwrap();let b:[f64;4]=serde_json::from_value(rows[j]["originalBox"].clone()).unwrap();if overlap_ratio(a,b)>0.85{excluded_overlap+=1;continue;}
   let union=[a[0].min(b[0]),a[1].min(b[1]),a[2].max(b[2]),a[3].max(b[3])];let crop=letterbox_scene_crop(&rgb,width,height,union,c)?;
   let (v,_)=super::vision_narrative::encode(&crop,&[],available,c)?;let alignment=dot(&v);
   let individual=rows[i]["localObjectiveAlignment"].as_f64().unwrap().max(rows[j]["localObjectiveAlignment"].as_f64().unwrap());
   pairs.push(json!({"regionIds":[rows[i]["regionId"],rows[j]["regionId"]],"jointSourceExtent":union,"jointCropSha256":hash(&crop),"jointObjectiveAlignment":alignment,"jointAlignmentAboveBestIndividual":alignment as f64-individual,"relationEstablished":false}));
- }}
+ }
  pairs.sort_by(|a,b|b["jointObjectiveAlignment"].as_f64().unwrap().total_cmp(&a["jointObjectiveAlignment"].as_f64().unwrap()));
- Ok(json!({"schema":"asterion.control.native-objective-visual-relevance/1","originalRasterSha256":hash(&rgb),"originalObjective":objective,"wholeSceneAlignment":global,"candidateRegionGeometrySupplied":supplied,"actualRegionsEvaluated":rows.len(),"actualPairsEvaluated":pairs.len(),"rankedRegionEvidence":rows,"rankedPairContextEvidence":pairs,"relevanceMethod":"owned original photo-narrative alignment plus pixel-removal sensitivity; pair union retains original context","relativeScoresCalibrated":false,"currentSceneTruthEstablished":false,"causalMeaningEstablished":false,"generalVisualQualified":false,"candidateActivated":false,"externalModel":false}))
+ let raw_pin=hash(rgb);Ok(json!({"schema":"asterion.control.native-objective-visual-relevance/1","originalRasterSha256":raw_pin,"actualOriginalSourceRasterExtent":[width,height],"actualOriginalSourceCoordinateIdentity":format!("native-original-rgb:{raw_pin}:{width}x{height}"),"originalObjective":objective,"wholeSceneAlignment":global,"candidateRegionGeometrySupplied":supplied,"actualRegionsEvaluated":rows.len(),"actualProposedRegionCount":boxes.len(),"actualRegionRemovalContextUnavailableCount":boxes.len()-rows.len(),"actualPairsEvaluated":pairs.len(),"actualExaminedHighlyOverlappingPairCount":excluded_overlap,"actualUnexaminedPotentialPairCount":frontier.remaining(),"actualPairSearchCoverageComplete":frontier.remaining()==0,"unexaminedPairsNotNegativeEvidence":true,"rankedRegionEvidence":rows,"rankedPairContextEvidence":pairs,"relevanceMethod":"owned original photo-narrative alignment plus pixel-removal sensitivity; pair union retains original context","relativeScoresCalibrated":false,"currentSceneTruthEstablished":false,"causalMeaningEstablished":false,"generalVisualQualified":false,"candidateActivated":false,"externalModel":false}))
 }
 
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{

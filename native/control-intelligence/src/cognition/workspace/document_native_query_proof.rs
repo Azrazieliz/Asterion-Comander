@@ -14,6 +14,10 @@ pub(super) struct Cursor{
     #[serde(default)] proof_closure_ready:bool,
     #[serde(default)] replayed_question:Option<Value>,
     #[serde(default)] source_admission:Option<SourceAdmission>,
+    // Existing ordinary foreign native interpretation can require renewable
+    // role acquisition. Keep its exact source/question-bound continuation.
+    #[serde(default,skip_serializing_if="Option::is_none")] foreign_question_cursor:Option<Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")] foreign_question_language:Option<String>,
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
@@ -45,6 +49,8 @@ pub(super) fn valid(s:&Interaction,local:bool)->Result<bool,String>{
         s.meaning["originalReplayedDocumentQuestion"]["exactSourceScopeRevalidated"]==true
     }else{c.original_text_sha256==sha(&s.text)&&c.original_source_offset==s.source_text_origin_offset};
     if !exact{return Ok(false);}
+    if c.foreign_question_language.as_ref().is_some_and(|l|!matches!(l.as_str(),"fr"|"de"|"ja"))||
+        c.foreign_question_cursor.is_some()&&(c.foreign_question_language.is_none()||!c.queries.is_empty()||c.source_admission.is_some()){return Ok(false);}
     let refs=s.evidence.explanatory_document_refs()?;
     if !c.source_pins.iter().all(|(root,(pin,scope))|refs.iter().any(|(rr,ss,dd,_)|*rr==root.as_str()&&*ss==pin.as_str()&&dd==scope)){return Ok(false);}
     if !local{
@@ -66,7 +72,7 @@ pub(super) fn begin(s:&mut Interaction,plan:&Value,_grant:&Value,c:&AtomicBool)-
     let admission=SourceAdmission{plan_digest:plan_pin(plan)?,focused_keys,clause_count,receipt_index:0,item_index:0,facts:vec![],rules:vec![],physical_extent:0};
     s.document_query_proof=Some(Cursor{schema:SCHEMA.into(),original_source:s.source.clone(),original_text_sha256:sha(&s.text),original_source_offset:s.source_text_origin_offset,
         original_reading:Value::Null,queries:vec![],source_pins,fact_pins:BTreeMap::new(),rule_pins:BTreeMap::new(),state:ReasonState::new(vec![],vec![])?,
-        query_checkpoint:None,source_meaning_inventory_incomplete:false,proof_closure_ready:false,replayed_question:None,source_admission:Some(admission)});
+        query_checkpoint:None,source_meaning_inventory_incomplete:false,proof_closure_ready:false,replayed_question:None,source_admission:Some(admission),foreign_question_cursor:None,foreign_question_language:None});
     s.phase="document-original-query-proof".into();s.blocker=Value::Null;s.pending=None;Ok(true)
 }
 /// Progressively admit each exact original source atom/rule. A physical
@@ -166,18 +172,60 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     if !admit_chunk(s,&mut cursor,available,&mut work,c)?{return Ok(());}
     if cursor.queries.is_empty(){
         if cursor.state.bases.is_empty(){s.answers["actualOriginalDocumentProofAcquisition"]=json!({"state":"unresolved","reason":"no-exact-native-source-atoms","originalSourceInventoryIncomplete":cursor.source_meaning_inventory_incomplete});s.phase="done".into();s.blocker=Value::Null;return Ok(());}
-        let held=cursor.state.exact_wire_extent()?.saturating_mul(8).saturating_add(super::serialized_extent(&cursor.fact_pins)?.saturating_mul(8)).saturating_add(super::serialized_extent(&cursor.rule_pins)?.saturating_mul(8));
+        let held=cursor.state.exact_wire_extent()?.saturating_mul(8).saturating_add(super::serialized_extent(&cursor.fact_pins)?.saturating_mul(8)).saturating_add(super::serialized_extent(&cursor.rule_pins)?.saturating_mul(8))
+             .saturating_add(super::serialized_extent(&cursor.original_reading)?.saturating_mul(2))
+            .saturating_add(cursor.foreign_question_cursor.as_ref().map(|value|super::serialized_extent(value)).transpose()?.unwrap_or(0).saturating_mul(2));
         if available<=held||work==0{s.blocker=json!({"kind":if available<=held{"memory"}else{"renewable-work-grant"},"minimumMemoryBytes":parent.saturating_add(held).saturating_add(1),"minimumWork":1,"actualOriginalDocumentSourceAdmissionRetained":true});return Ok(());}
         let encoded=encode(&cursor.state)?;
-        let language=if cursor.replayed_question.is_some(){s.language.clone()}else{super::source_requested_operation::language_for_structure(s,grant)?};
+        let language=if let Some(language)=&cursor.foreign_question_language{language.clone()}else if cursor.replayed_question.is_some(){s.language.clone()}else{super::source_requested_operation::language_for_structure(s,grant)?};
         let original=if cursor.replayed_question.is_some(){s.meaning["originalReplayedDocumentQuestion"]["originalText"].as_str().ok_or("E_INTEGRITY: original replay text")?}else{&s.text};
         let source=cursor.replayed_question.as_ref().and_then(|r|r["originalQuestionSource"].as_str()).unwrap_or(&s.source);
-        let reading=match super::document_open_reading_in_language(original,source,&s.model,Some(&encoded),true,Some(&language),available.saturating_sub(held),c){
-            Ok(Some(v))=>v,Ok(None)=>{s.answers["actualOriginalDocumentProofAcquisition"]=json!({"state":"unresolved","reason":"no-native-original-query-representation"});s.phase="done".into();s.blocker=Value::Null;return Ok(());},
-            Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"actualOriginalDocumentSourceAdmissionRetained":true,"detail":e});return Ok(());},Err(e)=>return Err(e)};
+        let mut reading=if cursor.original_reading.is_object(){Some(cursor.original_reading.clone())}else if cursor.foreign_question_language.is_some(){None}else{
+            match super::document_open_reading_in_language(original,source,&s.model,Some(&encoded),true,Some(&language),available.saturating_sub(held),c){
+                Ok(result)=>result,
+                Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"actualOriginalDocumentSourceAdmissionRetained":true,"detail":e});return Ok(());},Err(e)=>return Err(e)
+            }
+        };
+        // The lower native document question path already uses this same
+        // ordinary factorized multilingual interpreter. A direct reading
+        // that is unresolved is not the ceiling of the integrated proof.
+        if reading.is_none()&&matches!(language.as_str(),"fr"|"de"|"ja"){
+            cursor.foreign_question_language=Some(language.clone());
+            let request=json!({"question":original,"source":source,"language":language,"model":s.model,"knowledge":encoded,
+                "cursor":cursor.foreign_question_cursor,"grant":{"memoryBytes":available.saturating_sub(held),"work":work}});
+            let foreign=match super::document_foreign_query::acquire(&request,c){
+                Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"actualOriginalDocumentSourceAdmissionRetained":true,"detail":e});return Ok(());},Err(e)=>return Err(e)
+            };
+            let used=foreign["actualWorkThisGrant"].as_u64().unwrap_or(0);s.total_work=s.total_work.saturating_add(used);work=work.saturating_sub(used);
+            match foreign["state"].as_str(){
+                Some("completed")=>{reading=Some(foreign["reading"].clone());cursor.foreign_question_cursor=None;cursor.foreign_question_language=None;}
+                Some("suspended")=>{
+                    cursor.foreign_question_cursor=Some(foreign["cursor"].clone());
+                    s.blocker=if foreign["blocker"].is_null(){json!({"kind":"renewable-work-grant","scope":"original multilingual source question"})}else{foreign["blocker"].clone()};
+                    return Ok(());
+                }
+                _=>{s.answers["actualOriginalDocumentProofAcquisition"]=json!({"state":"unresolved","reason":"no-qualified-original-multilingual-source-query","actualOriginalMultilingualSourceAssessment":foreign});s.phase="done".into();s.blocker=Value::Null;return Ok(());}
+            }
+        }
+        let Some(mut reading)=reading else{s.answers["actualOriginalDocumentProofAcquisition"]=json!({"state":"unresolved","reason":"no-native-original-query-representation"});s.phase="done".into();s.blocker=Value::Null;return Ok(());};
         if reading["actualSource"]!=source||reading["sharedStructuralInterpreter"]!=true||reading["externalEffectsAuthorized"]!=false||!matches!(reading["meaning"]["act"].as_str(),Some("query"|"count-query")){s.answers["actualOriginalDocumentProofAcquisition"]=json!({"state":"unresolved","reason":"no-qualified-original-query-representation"});s.phase="done".into();s.blocker=Value::Null;return Ok(());}
-        let queries=decode::<Vec<Atom>>(&reading["meaning"]["atoms"],"exact original document query")?;if queries.is_empty()||queries.iter().any(|a|a.validate(false).is_err()){s.phase="done".into();s.blocker=Value::Null;return Ok(());}
-        if let Some(excluded)=reading["meaning"].get("excludedBinding"){if query::validate_exclusion(&queries,Some(excluded)).is_err(){
+        let mut queries=decode::<Vec<Atom>>(&reading["meaning"]["atoms"],"exact original document query")?;if queries.is_empty()||queries.iter().any(|a|a.validate(false).is_err()){s.phase="done".into();s.blocker=Value::Null;return Ok(());}
+        // Complete direct foreign readings previously never used the
+        // independently attested predicate mapping of the lower native
+        // document query. Bind it against the exact admitted source
+        // vocabulary, retaining every original atom and proof of unchanged
+        // polarity and argument order. No answer bindings choose meaning.
+        if reading["actualCompleteOriginalSourceReading"]==true&&reading.get("actualExactScopedLexicalIdentityMappings").is_none()&&queries.iter().any(|a|a.predicate.split_once(':').is_some_and(|(l,p)|matches!(l,"fr"|"de"|"ja")&&!p.contains(':'))){
+            cursor.original_reading=reading.clone();
+            let mapped=match super::document_foreign_query::map_lexical_query(&queries,&cursor.state,available.saturating_sub(held),c){
+                Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"actualOriginalDocumentSourceAdmissionRetained":true,"actualOriginalNativeQuestionReadingRetained":true,"detail":e});return Ok(());},Err(e)=>return Err(e)
+            };
+            let Some((canonical,mappings))=mapped else{s.answers["actualOriginalDocumentProofAcquisition"]=json!({"state":"unresolved","reason":"no-qualified-shared-source-predicate-mapping","actualOriginalQueryReading":reading});s.phase="done".into();s.blocker=Value::Null;return Ok(());};
+            reading["actualOriginalPreMappingQueryAtoms"]=json!(queries);
+            reading["actualExactScopedLexicalIdentityMappings"]=json!(mappings);
+            reading["meaning"]["atoms"]=json!(canonical);queries=canonical;
+        }
+        if let Some(excluded)=reading["meaning"].get("excludedBinding").filter(|v|!v.is_null()){if query::validate_exclusion(&queries,Some(excluded)).is_err(){
             s.answers["actualOriginalDocumentProofAcquisition"]=json!({"state":"unresolved","reason":"native original exclusion scope could not yet compile","actualOriginalQueryReading":reading});s.phase="done".into();s.blocker=Value::Null;return Ok(());
         }}
         if s.language=="auto"{if let Some(lang)=reading["actualOriginalSourceLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")){s.language=lang.into();}}
@@ -193,7 +241,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     let branch_bytes=cursor.state.exact_wire_extent()?.saturating_mul(8).saturating_add(super::serialized_extent(&cursor.fact_pins)?.saturating_mul(8)).saturating_add(super::serialized_extent(&cursor.rule_pins)?.saturating_mul(8));
     let query_memory=available.saturating_sub(branch_bytes);
     if query_memory==0{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(branch_bytes).saturating_add(1),"actualOriginalDocumentProofRetained":true});return Ok(());}
-    let result=query::execute(&cursor.state,&cursor.queries,s.time,cursor.query_checkpoint.as_ref(),&json!({"work":work,"memoryBytes":query_memory}),query::Projection::SourceConditional,cursor.original_reading["meaning"].get("excludedBinding"),c)?;
+    let result=query::execute(&cursor.state,&cursor.queries,s.time,cursor.query_checkpoint.as_ref(),&json!({"work":work,"memoryBytes":query_memory}),query::Projection::SourceConditional,cursor.original_reading["meaning"].get("excludedBinding").filter(|v|!v.is_null()),c)?;
     let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);s.total_work=s.total_work.saturating_add(used);
     if result["complete"]!=true{cursor.query_checkpoint=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();return Ok(());}
     let answer=&result["answer"];
