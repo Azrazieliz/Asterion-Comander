@@ -888,6 +888,7 @@ public final class ControlCognitionRuntime {
         JSONObject scope=ControlApprovedSkillWork.scope(app,selected,project,this::execute),request=ControlApprovedSkillWork.admitStandalone(app,scope,project);
         return submit(new JSONObject().put("objective","Run approved local skill: "+scope.getString("alias")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.APPROVED_SKILL);
     }
+    JSONObject searchWorkspaceSources(String project,String literal,JSONObject cursor)throws Exception{return cognition.searchWorkspaceSources(project,literal,cursor);}
     JSONArray reviewedParallelDocumentChoices(String project)throws Exception{return ControlDocumentObjectiveWork.choices(cognition,project);}
     /** Owner-selected indexed repository sources -> native multi-objective
      * supervisor plan. Same pure repository registry; no new task authority. */
@@ -1592,11 +1593,14 @@ public final class ControlCognitionRuntime {
     void verifyPrivatePortableSkillOrigin(String task,String resultPin,String artifactPin)throws Exception{ControlPrivateLabSkill.verifyPortableOrigin(tasks,cognition,task,resultPin,artifactPin);}
     JSONObject projectExperimentChoices(String id,String pin)throws Exception{return ControlProjectIntervention.preview(tasks,nativeCognition,cognition,id,pin,this::cognitiveQuantum);}
     String runProjectExperiment(JSONObject scope,JSONObject plan)throws Exception{JSONObject reviewed=projectExperimentChoices(scope.getString("taskId"),scope.getString("resultPin"));ControlProjectIntervention.select(reviewed,plan);JSONObject r=ControlProjectIntervention.admit(tasks,nativeCognition,cognition,scope,plan);return submit(new JSONObject().put("objective","Isolate which model inputs reproduce the selected observed difference").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.MODEL_EXPERIMENT);}
-    JSONObject sourceContractDesigns(String id,String sha,String goal,JSONObject inputs)throws Exception{JSONObject p=ControlContractWork.original(cognition,"General",id,sha,goal,inputs,true);return new JSONObject().put("purpose",p).put("designs",ControlContractWork.designs(cognition,p,this::cognitiveQuantum));}
-    JSONObject nextContractGet(JSONObject p,JSONObject d)throws Exception{return ControlContractWork.next(app,tasks,cognition,p,d,new JSONArray(),ControlIntegrationServices.pairedScope(app),this::cognitiveQuantum);}
-    JSONObject reuseContractGet(String id,String pin,JSONObject newPublicInputs)throws Exception{return ControlContractWork.reuse(app,tasks,cognition,id,pin,newPublicInputs,this::cognitiveQuantum);}
-    JSONObject continueContractGet(String id,String pin)throws Exception{return ControlContractWork.continueReview(app,tasks,cognition,id,pin,this::cognitiveQuantum);}
-    String admitContractGet(JSONObject reviewed)throws Exception{JSONObject req=ControlContractWork.admit(app,tasks,cognition,reviewed,this::cognitiveQuantum);return submit(new JSONObject().put("objective",reviewed.getJSONObject("purpose").getString("objective")).put("request",req),false,false,false,false,false,false,false,false,ReviewedToolAuthority.ONE_PUBLIC_CONTRACT_GET);}
+    JSONObject reviewRetainedContractDefinition(String project,JSONObject selected)throws Exception{return ControlContractWork.reviewDefinition(cognition,project,selected);}
+    JSONObject sourceContractDesigns(JSONObject reviewed,String goal,JSONObject inputs)throws Exception{JSONObject p=ControlContractWork.purposeFromReview(cognition,reviewed,goal,inputs);return new JSONObject().put("purpose",p).put("designs",ControlContractWork.designs(cognition,p,this::cognitiveQuantum));}
+    private final ControlContractWork.ReviewSlot contractReadReview=new ControlContractWork.ReviewSlot();
+    JSONObject nextContractGet(JSONObject p,JSONObject d)throws Exception{return contractReadReview.issue(ControlContractWork.next(app,tasks,cognition,p,d,new JSONArray(),ControlIntegrationServices.pairedScope(app),this::cognitiveQuantum));}
+    JSONObject reuseContractGet(String id,String pin,JSONObject newPublicInputs)throws Exception{return contractReadReview.issue(ControlContractWork.reuse(app,tasks,cognition,id,pin,newPublicInputs,this::cognitiveQuantum));}
+    JSONObject continueContractGet(String id,String pin)throws Exception{return contractReadReview.issue(ControlContractWork.continueReview(app,tasks,cognition,id,pin,this::cognitiveQuantum));}
+    void discardContractGet(JSONObject reviewed){contractReadReview.discard(reviewed);}
+    String admitContractGet(JSONObject reviewed)throws Exception{JSONObject bare=contractReadReview.consume(reviewed);JSONObject req=ControlContractWork.admit(app,tasks,cognition,bare,this::cognitiveQuantum);return submit(new JSONObject().put("objective",bare.getJSONObject("purpose").getString("objective")).put("request",req),false,false,false,false,false,false,false,false,ReviewedToolAuthority.ONE_PUBLIC_CONTRACT_GET);}
     JSONObject reviewProjectCompetenceAcquisition(String project,String conversation,JSONObject goalDraft,JSONObject selectedGap,
         JSONArray selectedSources,JSONArray fitSourceIds,JSONArray evaluationSourceIds,JSONArray operatorSourceIds,String scopeDigest,String mappingDigest)throws Exception{
         return ControlCompetenceAcquisitionWork.review(app,tasks,cognition,nativeCognition,project,conversation,goalDraft,selectedGap,
@@ -2186,7 +2190,10 @@ public final class ControlCognitionRuntime {
             "scheduledOccurrence","hostEvidenceDependencies","memory_bytes","grant");
         for(java.util.Iterator<String> fields=request.keys();fields.hasNext();)if(!allowed.contains(fields.next()))
             throw new SecurityException("scheduled_native_task_has_unapproved_input");
-        JSONObject observation=new JSONObject().put("state",task.getString("status")).put("occurrence",occurrence);
+        ControlCognitiveTasks.OwnerTaskControls controls=ControlCognitiveTasks.ownerTaskControls(task,task.optBoolean("workerActive"));
+        JSONObject observation=new JSONObject().put("state",task.getString("status")).put("occurrence",occurrence)
+            .put("taskCreatedAt",task.optLong("createdAt",-1)).put("taskOperation",task.optString("operation"))
+            .put("ownerPrimaryControl",controls.primary()).put("ownerRequestedControl",controls.requested()).put("ownerCanCancel",controls.cancel());
         JSONObject result=task.optJSONObject("result");
         if(result!=null)observation.put("nativeState",result.optString("state","")).put("blockKind",result.optString("blockKind",""));
         if("completed".equals(task.opt("status"))){

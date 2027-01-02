@@ -19,6 +19,7 @@ from .windows_file_picker import PickerRequest, browse as browse_windows_picker
 from . import windows_managed_jobs as managed_jobs
 from . import windows_semantic_ui as semantic_ui
 from . import windows_desktop_windows as desktop_windows
+from . import windows_installed_apps as installed_apps
 from . import windows_security_scan as durable_scan
 from . import folder_operations as folders
 from . import vpn_regional_broker as regional_vpn
@@ -410,6 +411,33 @@ def act_windows_task(data:desktop_windows.WindowAction,authorization:str|None=He
     try:
         require_token(authorization)
         return desktop_windows.action(data,authorization,authority=lambda:require_token(authorization))
+    finally:_DESKTOP_INPUT_LOCK.release()
+
+
+@router.post('/phone/windows-apps/observe')
+def observe_windows_apps(data:installed_apps.AppPage,authorization:str|None=Header(default=None)):
+    require_token(authorization)
+    result=installed_apps.observe(data,authorization)
+    require_token(authorization)
+    return result
+
+
+@router.post('/phone/windows-apps/review')
+def review_windows_app(data:installed_apps.AppSelection,authorization:str|None=Header(default=None)):
+    require_token(authorization)
+    result=installed_apps.review(data,authorization)
+    require_token(authorization)
+    return result
+
+
+@router.post('/phone/windows-apps/activate')
+def activate_windows_app(data:installed_apps.AppSelection,authorization:str|None=Header(default=None)):
+    from .app import _DESKTOP_INPUT_LOCK
+    if not _DESKTOP_INPUT_LOCK.acquire(blocking=False):
+        raise HTTPException(429,"Another Windows operation is in progress; review again")
+    try:
+        require_token(authorization)
+        return installed_apps.activate(data,authorization,authority=lambda:require_token(authorization))
     finally:_DESKTOP_INPUT_LOCK.release()
 
 

@@ -122,13 +122,36 @@ final class AssistantSchedules {
             }
         }
     }
-    static void cancel(Context c,String id)throws Exception{
+    /** Read actual controls for the owner-reviewed occurrence, never for a
+     * later recurrence that happens to share a schedule ID. */
+    static AssistantScheduleAdmission.ReviewedRun reviewRun(Context c,AssistantScheduleAdmission.ReviewedOccurrence pin)throws Exception{
         synchronized(LOCK){
-            JSONObject r=find(copy(c),id);
-            if(active(r)&&inference(r)){
-                if(durable(r))ControlCognitionRuntime.get(c).cancelScheduledText(id,r.getString("occurrence_id"),r.getString("prompt"));
-                else OnDeviceAiJobs.cancel(c,r.getString("occurrence_id")); // preserve in-flight legacy receipts
+            if(pin==null||!pin.current(find(copy(c),pin.scheduleId())))throw new SecurityException("Scheduled occurrence changed; review again");
+            if(!pin.durable()){
+                // Preserve legacy cancellation only; it has no durable resume cursor.
+                JSONObject observation=OnDeviceAiJobs.status(c,pin.occurrence());String state=observation.optString("state");
+                return new AssistantScheduleAdmission.ReviewedRun(pin,0,"",state,"","",java.util.Set.of("queued","running").contains(state));
             }
+            JSONObject observation=ControlCognitionRuntime.get(c).scheduledTextStatus(pin.scheduleId(),pin.occurrence(),pin.prompt());
+            long created=observation.optLong("taskCreatedAt",-1);String operation=observation.optString("taskOperation");
+            if(created<=0||!"cognition.interact".equals(operation))throw new SecurityException("Exact native occurrence identity unavailable");
+            return new AssistantScheduleAdmission.ReviewedRun(pin,created,operation,observation.optString("state"),observation.optString("ownerPrimaryControl"),observation.optString("ownerRequestedControl"),observation.optBoolean("ownerCanCancel"));
+        }
+    }
+    static String controlReviewedRun(Context c,AssistantScheduleAdmission.ReviewedRun reviewed,String action)throws Exception{
+        synchronized(LOCK){
+            if(reviewed==null||!reviewed.permits(action))throw new SecurityException("Control was not reviewed");
+            AssistantScheduleAdmission.ReviewedRun current=reviewRun(c,reviewed.occurrence());
+            if(!current.equals(reviewed)||!current.permits(action))throw new SecurityException("Scheduled occurrence changed; review again");
+            AssistantScheduleAdmission.ReviewedOccurrence pin=current.occurrence();
+            if(!pin.durable()){
+                JSONObject receipt=OnDeviceAiJobs.cancel(c,pin.occurrence()); // exact legacy occurrence only
+                return "Legacy occurrence: "+receipt.optString("state","unknown")+(Boolean.TRUE.equals(receipt.opt("cancel_effective"))?"; cancellation requested":"; cancellation effect not established")+". Future schedule unchanged.";
+            }
+            // Atomically recheck exact task creation, operation and admitted
+            // scheduler action. Resume uses the existing checkpoint, not submit.
+            JSONObject receipt=ControlCognitionRuntime.get(c).reviewedTaskAction(pin.occurrence(),action,current.taskCreatedAt(),current.operation());
+            return "Native occurrence: "+receipt.optString("status","unknown")+(receipt.optString("requestedControl").isBlank()?"":"; requested "+receipt.optString("requestedControl"))+". Future schedule unchanged.";
         }
     }
     private static String notifyResult(Context c,String scheduleId){
@@ -345,14 +368,11 @@ final class AssistantSchedules {
             }finally{rearmRemindersLocked(c);}
         }
     }
-    static void retryReminder(Context c,String id)throws Exception{
+    static void retryReminder(Context c,AssistantScheduleAdmission.ReviewedReminder reviewed)throws Exception{
         synchronized(LOCK){
-            JSONArray a=copy(c);JSONObject row=find(a,id);
-            if(!local(row)||active(row)||
-               !("outcome_unknown".equals(row.optString("last_state"))||
-                 "notification_unavailable".equals(row.optString("notification"))||
-                 "notification_post_requested".equals(row.optString("notification"))))
-                throw new IllegalStateException("No reminder requiring explicit retry");
+            if(reviewed==null||!reviewed.retryEligible())throw new SecurityException("No reviewed reminder requiring explicit retry");
+            JSONArray a=copy(c);JSONObject row=find(a,reviewed.scheduleId());
+            if(!reviewed.current(row))throw new SecurityException("Reminder changed; review its current occurrence");
             long now=System.currentTimeMillis();
             try{claimReminder(c,a,row,now,now,true);}finally{rearmRemindersLocked(c);}
         }

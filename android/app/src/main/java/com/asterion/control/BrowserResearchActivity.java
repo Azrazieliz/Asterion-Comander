@@ -24,6 +24,9 @@ public final class BrowserResearchActivity extends Activity {
     private TextView status,compareButton,attachButton;
     private volatile boolean alive=true;
     private JSONArray sources=new JSONArray();
+    private final java.util.concurrent.atomic.AtomicLong searchGeneration=new java.util.concurrent.atomic.AtomicLong();
+    private static final int SEARCH_PAGE=10;
+    private record SearchResult(String query,java.util.List<BrowserResearchSearch.Hit> hits,int scanned,int unavailable){}
     private int dp(int x){return DesignSystem.dp(this,x);}
     private TextView label(String t,int size,int color,boolean bold){return DesignSystem.text(this,t,size,color,bold);}
     private TextView action(String title,Runnable run){
@@ -50,6 +53,7 @@ public final class BrowserResearchActivity extends Activity {
         bar.addView(compareButton,new LinearLayout.LayoutParams(0,-2,1));
         attachButton=action("Use in Chat",this::attachToChat);attachButton.setEnabled(false);bar.addView(attachButton,new LinearLayout.LayoutParams(0,-2,1));
         bar.addView(action("Back",this::finish),new LinearLayout.LayoutParams(0,-2,1));root.addView(bar);
+        root.addView(action("Search captured evidence",this::searchEvidence));
         status=label("",13,DesignSystem.MUTED,false);root.addView(status);
         ScrollView scroll=new ScrollView(this);body=DesignSystem.vertical(this);scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);root.requestApplyInsets();
@@ -163,6 +167,163 @@ public final class BrowserResearchActivity extends Activity {
         if(!alive||!session.attachBrowserCaptures(this,review,refs,reply)){status.setText("The conversation or its reviewed sources changed. Nothing attached.");return;}
         startActivity(new Intent(this,AssistantActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
     }
+    private boolean searchCurrent(long generation){
+        return alive&&!isFinishing()&&searchGeneration.get()==generation;
+    }
+    private void searchEvidence(){
+        if(!alive||isFinishing())return;
+        EditText query=new EditText(this);
+        query.setHint("Words or exact phrase in saved page text");
+        query.setSingleLine(true);query.setSaveEnabled(false);
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle("Search captured evidence")
+            .setMessage("Search the encrypted Browser Research captures locally. This does not browse the web.")
+            .setView(query).setPositiveButton("Search",null).setNegativeButton("Cancel",null).show();
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                String term=BrowserResearchSearch.query(query.getText().toString());
+                query.setText("");editor.dismiss();scanEvidence(term);
+            }catch(IllegalArgumentException invalid){query.setError("Enter 1–120 characters without control characters.");}
+        });
+    }
+    private void scanEvidence(String term){
+        long generation=searchGeneration.incrementAndGet();
+        AlertDialog progress=new AlertDialog.Builder(this).setTitle("Searching saved captures")
+            .setMessage("Reading exact encrypted source revisions…")
+            .setNegativeButton("Cancel",(d,w)->searchGeneration.compareAndSet(generation,generation+1)).create();
+        progress.setOnCancelListener(d->searchGeneration.compareAndSet(generation,generation+1));
+        progress.show();
+        io.execute(()->{
+            ArrayList<BrowserResearchSearch.Hit> hits=new ArrayList<>();
+            int scanned=0,unavailable=0;
+            try{
+                JSONArray rows=ControlAssistantMemory.projectSources(this,BrowserResearchText.PROJECT);
+                for(int i=0;i<rows.length();i++){
+                    if(!searchCurrent(generation))return;
+                    try{
+                        JSONObject row=rows.getJSONObject(i);
+                        String id=row.getString("id"),digest=row.getString("sha256");
+                        String capture=ControlAssistantMemory.readProjectSource(this,BrowserResearchText.PROJECT,id);
+                        BrowserResearchSearch.Hit hit=BrowserResearchSearch.find(id,digest,capture,term);
+                        if(!ControlAssistantMemory.projectSourceRevisionCurrent(this,BrowserResearchText.PROJECT,id,digest))
+                            throw new SecurityException("Capture changed");
+                        scanned++;
+                        if(hit!=null)hits.add(hit);
+                    }catch(Exception invalid){unavailable++;}
+                }
+                SearchResult result=new SearchResult(term,BrowserResearchSearch.ranked(hits),scanned,unavailable);
+                runOnUiThread(()->{
+                    if(!searchCurrent(generation))return;
+                    progress.dismiss();showSearchResults(generation,result);
+                });
+            }catch(Exception unavailableStore){
+                runOnUiThread(()->{
+                    if(!searchCurrent(generation))return;
+                    progress.dismiss();status.setText("Encrypted research sources could not be searched.");
+                });
+            }
+        });
+    }
+    private void showSearchResults(long generation,SearchResult result){
+        if(!searchCurrent(generation))return;
+        LinearLayout pane=DesignSystem.vertical(this);
+        pane.setPadding(dp(16),dp(10),dp(16),dp(10));
+        TextView summary=label("",13,DesignSystem.MUTED,false);pane.addView(summary);
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout results=DesignSystem.vertical(this);scroll.addView(results);
+        pane.addView(scroll,new LinearLayout.LayoutParams(-1,dp(360)));
+        LinearLayout navigation=DesignSystem.horizontal(this);
+        int[] page={0};
+        Runnable[] render={null};
+        TextView earlier=action("Previous",()->{if(page[0]>0){page[0]--;render[0].run();}});
+        TextView later=action("Next",()->{if((page[0]+1)*SEARCH_PAGE<result.hits().size()){page[0]++;render[0].run();}});
+        navigation.addView(earlier,new LinearLayout.LayoutParams(0,-2,1));navigation.addView(later,new LinearLayout.LayoutParams(0,-2,1));
+        pane.addView(navigation);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Captured evidence results")
+            .setView(pane).setPositiveButton("Close",null).create();
+        dialog.setOnDismissListener(d->searchGeneration.compareAndSet(generation,generation+1));
+        render[0]=()->{
+            if(!searchCurrent(generation))return;
+            int first=page[0]*SEARCH_PAGE,last=Math.min(result.hits().size(),first+SEARCH_PAGE);
+            String coverage=result.hits().size()+" matching capture(s) · "+result.scanned()+" verified";
+            if(result.unavailable()>0)coverage+=" · "+result.unavailable()+" unavailable or changed; results are incomplete";
+            else coverage+=" · retained text only";
+            if(last>first)coverage+="\nShowing "+(first+1)+"–"+last;
+            summary.setText(coverage);
+            results.removeAllViews();scroll.scrollTo(0,0);
+            earlier.setEnabled(first>0);later.setEnabled(last<result.hits().size());
+            if(last==first)results.addView(label("No match in the retained body text. Uncaptured or unavailable page content was not searched.",14,DesignSystem.MUTED,false));
+            for(int i=first;i<last;i++){
+                BrowserResearchSearch.Hit hit=result.hits().get(i);
+                LinearLayout card=DesignSystem.vertical(this);card.setPadding(dp(12),dp(8),dp(12),dp(8));
+                card.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,DesignSystem.EDGE,12));
+                card.addView(label(hit.title().isBlank()?"Untitled capture":hit.title(),16,DesignSystem.TEXT,true));
+                card.addView(label(hit.count()+" literal match(es) · "+hit.captured()+" · "+hit.stableLabel(),12,DesignSystem.MUTED,false));
+                card.addView(label(hit.excerpt(),14,DesignSystem.TEXT,false));
+                card.addView(action("Review evidence and citation",()->reviewSearchHit(generation,result.query(),hit)));
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);results.addView(card,lp);
+            }
+        };
+        dialog.show();render[0].run();
+    }
+    private BrowserResearchSearch.Hit verifySearchHit(String term,BrowserResearchSearch.Hit reviewed)throws Exception{
+        String capture=ControlAssistantMemory.readProjectSource(this,BrowserResearchText.PROJECT,reviewed.id());
+        BrowserResearchSearch.Hit actual=BrowserResearchSearch.find(reviewed.id(),reviewed.digest(),capture,term);
+        if(!reviewed.equals(actual)||!ControlAssistantMemory.projectSourceRevisionCurrent(this,BrowserResearchText.PROJECT,reviewed.id(),reviewed.digest()))
+            throw new SecurityException("Captured evidence changed");
+        return actual;
+    }
+    private void reviewSearchHit(long generation,String term,BrowserResearchSearch.Hit hit){
+        if(!searchCurrent(generation))return;
+        io.execute(()->{
+            try{
+                BrowserResearchSearch.Hit actual=verifySearchHit(term,hit);
+                runOnUiThread(()->{
+                    if(!searchCurrent(generation))return;
+                    TextView text=label(actual.citation()+"\n\n"+actual.excerpt(),14,DesignSystem.TEXT,false);
+                    text.setPadding(dp(16),dp(8),dp(16),dp(8));
+                    // Clipboard handoff is an explicit separate owner choice,
+                    // not an incidental result of searching private evidence.
+                    ScrollView scroll=new ScrollView(this);scroll.addView(text);
+                    new AlertDialog.Builder(this).setTitle("Verified capture citation").setView(scroll)
+                        .setMessage("This identifies the saved observation, not a live page or independent verification of its claims.")
+                        .setNeutralButton("Copy citation and excerpt",(d,w)->copySearchCitation(generation,term,actual))
+                        .setPositiveButton("Close",null).show();
+                });
+            }catch(Exception changed){runOnUiThread(()->{
+                if(searchCurrent(generation))new AlertDialog.Builder(this).setTitle("Capture unavailable")
+                    .setMessage("The saved revision changed or was removed. Run the search again.")
+                    .setPositiveButton("Close",null).show();
+            });}
+        });
+    }
+    private void copySearchCitation(long generation,String term,BrowserResearchSearch.Hit reviewed){
+        if(!searchCurrent(generation))return;
+        io.execute(()->{
+            try{
+                BrowserResearchSearch.Hit actual=verifySearchHit(term,reviewed);
+                runOnUiThread(()->{
+                    if(!searchCurrent(generation))return;
+                    android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);
+                    if(clipboard==null){status.setText("Clipboard unavailable.");return;}
+                    android.content.ClipData clip=android.content.ClipData.newPlainText("Browser capture citation",actual.citation()+"\n\n"+actual.excerpt());
+                    if(android.os.Build.VERSION.SDK_INT>=24){
+                        android.os.PersistableBundle extras=new android.os.PersistableBundle();
+                        extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
+                        clip.getDescription().setExtras(extras);
+                    }
+                    try{
+                        clipboard.setPrimaryClip(clip);
+                        android.widget.Toast.makeText(this,"Verified citation and excerpt copied.",android.widget.Toast.LENGTH_SHORT).show();
+                    }catch(RuntimeException unavailable){
+                        android.widget.Toast.makeText(this,"Clipboard unavailable.",android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }catch(Exception changed){runOnUiThread(()->{
+                if(searchCurrent(generation))new AlertDialog.Builder(this).setTitle("Citation not copied")
+                    .setMessage("The captured revision could not be verified.").setPositiveButton("Close",null).show();
+            });}
+        });
+    }
     private void compare(){
         JSONArray rows=sources;
         if(rows.length()<2){status.setText("Pin at least two sources first.");return;}
@@ -230,5 +391,5 @@ public final class BrowserResearchActivity extends Activity {
         }
         return shifted?key.append('\n').append(verified).toString():verified;
     }
-    @Override public void onDestroy(){alive=false;io.shutdown();super.onDestroy();}
+    @Override public void onDestroy(){alive=false;searchGeneration.incrementAndGet();io.shutdown();super.onDestroy();}
 }

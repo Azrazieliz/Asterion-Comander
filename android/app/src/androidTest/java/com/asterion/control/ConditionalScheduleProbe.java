@@ -118,13 +118,13 @@ final class ConditionalScheduleProbe {
             AssistantSchedules.runDueReminders(isolated,rule->ConditionalScheduleRule.Match.TRUE);
             require(occurrences(isolated,once)==1&&!row(isolated,once).getBoolean("enabled")&&row(isolated,once).getLong("next_ms")==0,
                 "one-shot finishes only after true match");
-            AssistantSchedules.retryReminder(isolated,once);
+            AssistantSchedules.retryReminder(isolated,AssistantScheduleAdmission.ReviewedReminder.of(row(isolated,once)));
             require(occurrences(isolated,once)==2&&row(isolated,once).getLong("next_ms")==0,"explicit notification retry does not rearm");
             String first=AssistantSchedules.create(isolated,new AssistantSchedulePlan("reminder","Old receipt",1,15,"Fixture"),null);
             due(isolated,first);
             AssistantSchedules.runDueReminders(isolated,rule->ConditionalScheduleRule.Match.TRUE);
             String waits=AssistantSchedules.createConditional(isolated,"Wait new receipt","Fixture",battery,1,15,true,first);
-            AssistantSchedules.retryReminder(isolated,first);
+            AssistantSchedules.retryReminder(isolated,AssistantScheduleAdmission.ReviewedReminder.of(row(isolated,first)));
             due(isolated,waits);
             AssistantSchedules.runDueReminders(isolated,rule->ConditionalScheduleRule.Match.TRUE);
             require(occurrences(isolated,waits)==0,"old receipt and manual retry do not satisfy dependency");

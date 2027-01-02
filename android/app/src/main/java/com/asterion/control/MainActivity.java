@@ -4667,9 +4667,21 @@ public final class MainActivity extends Activity {
     WindowsTransientObservation.Scope scope=new WindowsTransientObservation.Scope(this);
     java.util.function.BooleanSupplier read=()->scope.current()&&windowsSemanticRead(binding)&&foregroundActivity()==this;
     java.util.function.BooleanSupplier act=()->read.getAsBoolean()&&windowsSemanticAct(binding);
-    WindowsDesktopWindows.show(this,io,read,act,scope,(method,path,body)->{
+    WindowsDesktopWindows.show(this,io,read,act,scope,this::showWindowsInstalledApps,(method,path,body)->{
       if(!WindowsDesktopWindows.validRequest(method,path,body))throw new SecurityException("Unsupported Windows task operation");
       return pcBoundWindowsRequest(binding,method,path,body,path.endsWith("/action")?act:read);
+    });
+  }
+  private void showWindowsInstalledApps(){
+    WindowsWorkBinding binding=captureWindowsWork();
+    if(binding==null)return;
+    if(!windowsSemanticRead(binding)){toast("The current security policy does not permit reading Windows app registrations");return;}
+    WindowsTransientObservation.Scope scope=new WindowsTransientObservation.Scope(this);
+    java.util.function.BooleanSupplier read=()->scope.current()&&windowsSemanticRead(binding)&&foregroundActivity()==this;
+    java.util.function.BooleanSupplier launch=()->read.getAsBoolean()&&ControlSecurityPolicy.canRemote(this,"POST","/apps/launch");
+    WindowsInstalledApps.show(this,io,read,launch,scope,(method,path,body)->{
+      if(!WindowsInstalledApps.validRequest(method,path,body))throw new SecurityException("Unsupported Windows app operation");
+      return pcBoundWindowsRequest(binding,method,path,body,WindowsInstalledApps.ACTIVATE.equals(path)?launch:read);
     });
   }
   static boolean validSemanticUiRequest(String method,String path,JSONObject body){

@@ -378,6 +378,65 @@ public final class ControlCognitiveStore {
         }
     }
 
+    /** Search only the explicitly selected project's imported original sources.
+     * Encrypted source pages are read under the existing authenticated store
+     * lock. No retained search terms, duplicate corpus, private conversations,
+     * cloud enumeration or source mutation. The exact manifest binds paging to
+     * live source identities; any admitted source change requires a new search. */
+    JSONObject searchWorkspaceSources(String project,String literal,JSONObject cursor)throws Exception{
+        if(project==null||project.isBlank()||"*".equals(project)||literal==null||literal.isEmpty()||literal.length()>4096)
+            throw new IllegalArgumentException("Choose an exact project and nonempty literal search text (up to 4096 UTF-16 units).");
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);FileLock ignored=channel.lock()){
+                Image image=liveImage();JSONObject records=image.data.getJSONObject("records"),sources=image.data.getJSONObject("sources");
+                Map<String,String> titles=new java.util.TreeMap<>();
+                for(String id:keys(records)){
+                    JSONObject row=records.getJSONObject(id);
+                    if(!project.equals(row.opt("project"))||!row.optBoolean("active",true)||!"source_passage".equals(row.opt("predicate")))continue;
+                    JSONObject span=row.optJSONObject("sourceSpan");String root=span==null?"":span.optString("source_id");
+                    String title=row.optString("subject");if(!root.isBlank()&&!title.isBlank())titles.merge(root,title,(a,b)->a.compareTo(b)<=0?a:b);
+                }
+                List<JSONObject> eligible=new ArrayList<>();JSONArray manifest=new JSONArray();
+                for(var entry:titles.entrySet()){
+                    JSONObject source=sources.optJSONObject(entry.getKey());
+                    if(source==null||!"project".equals(source.opt("kind"))||!project.equals(source.opt("project"))||
+                        !source.optString("conversation_id","").isEmpty()||!source.optString("sha256").matches("[0-9a-f]{64}"))continue;
+                    if(source.optLong("expiry_ms",Long.MAX_VALUE)<=System.currentTimeMillis())continue;
+                    JSONObject pin=sourcePinMetadata(source).put("name",entry.getValue()).put("lengthUtf16",image.length(source));
+                    eligible.add(source);manifest.put(pin);
+                }
+                String identity=sha256(canonical(manifest)),queryPin=sha256(literal);
+                ControlWorkspaceSourceSearch.Position start=new ControlWorkspaceSourceSearch.Position(0,0);
+                if(cursor!=null){
+                    if(!"asterion.control.workspace-original-search-cursor/1".equals(cursor.opt("schema"))||
+                        !project.equals(cursor.opt("project"))||!queryPin.equals(cursor.opt("querySha256"))||!identity.equals(cursor.opt("sourceManifestSha256")))
+                        throw new SecurityException("The selected source set or exact query changed; start a new search.");
+                    start=new ControlWorkspaceSourceSearch.Position(cursor.getInt("sourceOrdinal"),cursor.getInt("offsetUtf16"));
+                }
+                var scanned=ControlWorkspaceSourceSearch.page(new ControlWorkspaceSourceSearch.Sources(){
+                    public int count(){return eligible.size();}
+                    public int length(int index)throws Exception{return image.length(eligible.get(index));}
+                    public String read(int index,int start,int end)throws Exception{return image.text(eligible.get(index),start,end);}
+                },literal,start);
+                JSONArray hits=new JSONArray();
+                for(var hit:scanned.hits()){
+                    JSONObject pin=manifest.getJSONObject(hit.source());
+                    hits.put(new JSONObject().put("sourceRoot",pin.getString("id")).put("name",pin.getString("name"))
+                        .put("sourceRevision",pin.getString("revision")).put("sourceSha256",pin.getString("sha256"))
+                        .put("sourceLengthUtf16",pin.getInt("lengthUtf16")).put("matchStartUtf16",hit.start()).put("matchEndUtf16",hit.end())
+                        .put("excerptStartUtf16",hit.excerptStart()).put("excerptEndUtf16",hit.excerptEnd()).put("exactExcerpt",hit.excerpt()));
+                }
+                var next=scanned.next();
+                JSONObject result=new JSONObject().put("schema","asterion.control.workspace-original-search/1").put("project",project)
+                    .put("querySha256",queryPin).put("sourceManifestSha256",identity).put("sourceCount",eligible.size()).put("examinedStartsThisPage",scanned.scanned())
+                    .put("hits",hits).put("complete",next==null).put("externalEffectsAuthorized",false);
+                if(next!=null)result.put("cursor",new JSONObject().put("schema","asterion.control.workspace-original-search-cursor/1").put("project",project)
+                    .put("querySha256",queryPin).put("sourceManifestSha256",identity).put("sourceOrdinal",next.source()).put("offsetUtf16",next.offset()));
+                return result;
+            }
+        }
+    }
+
     /** Exact lexical retrieval. Restrict the scope before resolving any source
      * passages, rank detached metadata, and expand provenance only for winners.
      * No plaintext index is retained in another instance after deletion. */

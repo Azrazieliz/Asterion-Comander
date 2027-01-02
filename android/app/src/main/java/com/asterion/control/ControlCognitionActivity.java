@@ -53,6 +53,7 @@ public final class ControlCognitionActivity extends Activity {
     private LinearLayout root,body,tabs,memoryResults;
     private TextView nativeBadge,subtitle,notice;
     private ElysiumPresenceView presence;
+    private ElysiumRoomPanel roomPanel;
     private final ElysiumCharacterPicker characters=new ElysiumCharacterPicker(this,this::characterChanged,this::showNotice,
         ()->NexusLibraryClient.prepare(this));
     private ImageView characterHero;
@@ -319,8 +320,9 @@ public final class ControlCognitionActivity extends Activity {
             if(p.getBoolean("visible",false)||p.getBoolean("passive",false))p.edit().putBoolean("visible",false).putBoolean("passive",false).apply();
         }
         observation.start();bindPresence();if(workRows!=null)refresh();}
-    @Override protected void onPause(){if(voiceTurn!=null){voiceTurn.close();voiceTurn=null;}observation.stop();super.onPause();}
+    @Override protected void onPause(){closeElysiumRoom();if(voiceTurn!=null){voiceTurn.close();voiceTurn=null;}observation.stop();super.onPause();}
     @Override protected void onStop(){
+        closeElysiumRoom();
         retireInitiativeHandoff();retireReflectionHandoff();closeWorkerDiscussion();focusedWorker=null;
         if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}
         if(nexusOperationalPanel!=null)nexusOperationalPanel.suspendActive();
@@ -349,6 +351,7 @@ public final class ControlCognitionActivity extends Activity {
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){
+        closeElysiumRoom();
         retireInitiativeHandoff();retireReflectionHandoff();closeWorkerDiscussion();
         if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}
         if(nexusOperationalPanel!=null){nexusOperationalPanel.close();nexusOperationalPanel=null;}
@@ -383,6 +386,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void rememberMemoryDraft(){if(memoryQuery!=null)memoryInput=memoryInput.edit(memoryQuery.getText());}
     private void select(String selection){
+        if(!"Presence".equals(selection))closeElysiumRoom();
         if(!"Presence".equals(selection))retireReflectionHandoff();
         if(!"Work".equals(selection)){retireInitiativeHandoff();closeWorkerDiscussion();focusedWorker=null;focusedBundle=null;}
         // A delayed Work submission can navigate during a Character edit.
@@ -784,6 +788,7 @@ public final class ControlCognitionActivity extends Activity {
         if(presence!=null)presence.bindFrame(presenceFrame,
             getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).getBoolean("quiet",false));
         syncCharacterHero();
+        if(roomPanel!=null)roomPanel.refresh();
     }
     private void releasePresenceSize(){
         characterPanel=null;
@@ -1303,9 +1308,60 @@ public final class ControlCognitionActivity extends Activity {
         body.addView(text("Memory with its sources",20,DesignSystem.TEXT,true));gap(body,8);body.addView(text("Useful knowledge, observations and decisions retain their provenance. Conversation deletion removes memory that depends exclusively on that conversation.",14,DesignSystem.MUTED,false));gap(body,14);
         body.addView(button(MemoryPage.label(memoryProject),this::chooseMemoryProject));gap(body,12);
         LinearLayout search=DesignSystem.horizontal(this);memoryQuery=editor("Search remembered knowledge",false);memoryQuery.setText(memoryInput.draft());search.addView(memoryQuery,new LinearLayout.LayoutParams(0,-2,1));search.addView(button("Search",()->searchMemory(true)));body.addView(search);gap(body,14);
+        body.addView(button("Search original project files & documents",this::workspaceSourceSearch));gap(body,14);
         memoryResults=DesignSystem.vertical(this);
         body.addView(memoryResults);
         renderMemoryRows();
+    }
+
+    private boolean workspaceSearchActive(){return alive&&started&&"Memory".equals(tab);}
+    private void workspaceSourceSearch(){
+        if(!workspaceSearchActive())return;
+        chooseWorkProject("Search original project sources",project->{
+            if(!workspaceSearchActive())return;
+            EditText input=editor("Literal text, phrase or code",false);
+            track(new AlertDialog.Builder(this).setTitle("Search original sources · "+project)
+                .setMessage("Search the exact retained original text in this project, including imported repository files. This is case-sensitive and includes punctuation. No other project, conversation or unimported file is opened.")
+                .setView(input).setNegativeButton("Cancel",null).setPositiveButton("Search",(d,w)->{
+                    String literal=input.getText().toString();
+                    if(literal.isEmpty()||literal.length()>4096){showNotice("Enter a nonempty literal of at most 4096 UTF-16 units.");return;}
+                    workspaceSourceSearchPage(project,literal,null);
+                }).create());
+        });
+    }
+    private void workspaceSourceSearchPage(String project,String literal,JSONObject cursor){
+        if(!workspaceSearchActive())return;
+        perform(()->runtime.searchWorkspaceSources(project,literal,cursor),result->{
+            if(!workspaceSearchActive())return;
+            try{
+                if(!"asterion.control.workspace-original-search/1".equals(result.opt("schema"))||!project.equals(result.opt("project"))||
+                    !ControlReviewedEvidence.sha(literal).equals(result.opt("querySha256"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
+                    throw new SecurityException("Exact search source scope changed");
+                JSONArray hits=result.getJSONArray("hits");
+                LinearLayout content=form();
+                boolean complete=result.getBoolean("complete");
+                content.addView(text("Original imported sources: "+result.getInt("sourceCount")+" · "+hits.length()+" occurrences on this page"+(complete?" · search exhausted":" · more source text remains"),13,DesignSystem.MUTED,false));
+                if(hits.length()==0)content.addView(text(complete?"No further exact matches.":"No exact match in this scan page. Continue searching the remaining sources.",14,DesignSystem.TEXT,false));
+                for(int i=0;i<hits.length();i++){
+                    JSONObject h=hits.getJSONObject(i);
+                    int left=h.getInt("excerptStartUtf16"),right=h.getInt("excerptEndUtf16"),start=h.getInt("matchStartUtf16"),end=h.getInt("matchEndUtf16");
+                    String excerpt=h.getString("exactExcerpt");
+                    if(left<0||right>h.getInt("sourceLengthUtf16")||start<left||end>right||right-left!=excerpt.length()||
+                        !literal.equals(excerpt.substring(start-left,end-left))||!h.getString("sourceSha256").matches("[0-9a-f]{64}"))
+                        throw new SecurityException("Exact source occurrence could not be established");
+                    gap(content,12);
+                    content.addView(text(h.getString("name"),16,DesignSystem.TEXT,true));
+                    TextView provenance=text("Original ID: "+h.getString("sourceRoot")+"\nRevision: "+h.getString("sourceRevision")+"\nSHA-256: "+h.getString("sourceSha256")+
+                        "\nMatch UTF-16 ["+start+", "+end+") · excerpt ["+left+", "+right+")",12,DesignSystem.MUTED,false);
+                    provenance.setTextIsSelectable(true);content.addView(provenance);
+                    TextView copy=text(excerpt,14,DesignSystem.TEXT,false);copy.setTextIsSelectable(true);content.addView(copy);
+                }
+                ScrollView scroll=new ScrollView(this);scroll.addView(content);
+                AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Exact original matches · "+project).setView(scroll).setNegativeButton("Close",null);
+                if(!complete){JSONObject next=result.getJSONObject("cursor");dialog.setPositiveButton("Continue search",(d,w)->workspaceSourceSearchPage(project,literal,next));}
+                AlertDialog shown=dialog.create();track(shown);if(shown.getWindow()!=null)shown.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+            }catch(Exception changed){showNotice("Exact original search evidence changed. Start a new search.");}
+        });
     }
 
     // Invalidate all deleted row views and callbacks while keeping the live
@@ -1862,6 +1918,7 @@ public final class ControlCognitionActivity extends Activity {
             AlertDialog retired=characterTransform;characterTransform=null;retired.dismiss();
         }
         syncCharacterHero();
+        if(roomPanel!=null)roomPanel.refresh();
         bindCharacterPanel();
     }
     private boolean canChooseCharacterTransform(ElysiumCharacter.Selected expected){
@@ -2102,8 +2159,29 @@ public final class ControlCognitionActivity extends Activity {
         }
     }
 
+    private void closeElysiumRoom(){if(roomPanel!=null){roomPanel.close();roomPanel=null;}}
+    private boolean roomScope(){return alive&&started&&"Presence".equals(tab);}
+    private void openElysiumRoom(){
+        if(!roomScope())return;
+        if(roomPanel==null)roomPanel=new ElysiumRoomPanel(this,this::roomScope,
+            ()->getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).getBoolean("quiet",false),
+            characters::roomResident,()->presenceFrame,station->{
+                if(!roomScope())return;
+                switch(station){case WORK->select("Work");case LAB->artifactLab();case KNOWLEDGE->select("Memory");}
+            },resident->{
+                if(!roomScope())return null;
+                if(voiceTurn!=null)voiceTurn.close();
+                // The resident is the room's existing shared presence view,
+                // not an additional intelligence or Character voice grant.
+                voiceTurn=new NativeVoiceTurnPanel(this,resident,characters::roomResident);
+                return voiceTurn;
+            },this::showNotice);
+        roomPanel.open();
+    }
     private void renderPresence(){
         characterPanel=DesignSystem.card(this);bindCharacterPanel();card(characterPanel);
+        LinearLayout environments=card("Virtual environments","Create and arrange interactive spaces for the same Elysium identity. Laboratory, Work and Knowledge stations open their real native workspaces.");
+        gap(environments,12);environments.addView(button("Open environments",this::openElysiumRoom));card(environments);
         SharedPreferences prefs=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);LinearLayout presenceCard=card("Elysium's presence","Quiet mode and placement apply to Elysium’s floating presence. The workspace shares the same cognitive state.");
         gap(presenceCard,14);presenceCard.addView(button(prefs.getBoolean("quiet",false)?"Leave quiet mode":"Quiet mode",()->{prefs.edit().putBoolean("quiet",!prefs.getBoolean("quiet",false)).apply();reportPresence("quiet");bindPresence();renderBody();}));
         boolean active=ElysiumOverlayService.isRunning();
@@ -2467,6 +2545,7 @@ public final class ControlCognitionActivity extends Activity {
                 new SpecialistTool("Invent an interactive interface",this::inventInterfaceTask))),
             new SpecialistTool("Research & language learning",()->specialistGroup("Research & language learning",
                 new SpecialistTool("Discover and compare public sources",this::publicResearch),
+                new SpecialistTool("Use a retained service definition",this::retainedContractSource),
                 new SpecialistTool("Learn from annotated language corpora",()->corpusTask(false)),
                 new SpecialistTool("Acquire Japanese lexeme readings",()->corpusTask(true)),
                 new SpecialistTool("Train native communication on selected local sources",this::sequenceWork))),
@@ -4821,7 +4900,34 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void observedProjectSources(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;perform(()->new JSONObject().put("documents",runtime.observedProjectDocuments(owner.id(),pin)),v->{try{JSONArray a=v.getJSONArray("documents");if(a.length()==0){showNotice("No independent project dataset is retained.");return;}String[] labels=new String[a.length()];for(int i=0;i<a.length();i++)labels[i]=a.getJSONObject(i).getString("name");if(!owner.current(state))return;track(new AlertDialog.Builder(this).setTitle("Choose the independent JSON dataset").setItems(labels,(d,j)->track(new AlertDialog.Builder(this).setTitle("Was this original obtained separately?").setMessage("Control will inspect field shapes without running the project. Its own generated examples do not count as independent observations.").setNegativeButton("Cancel",null).setPositiveButton("Yes, compare fields",(dd,w)->perform(()->runtime.prepareObservedProjectStudy(owner.id(),pin,a.getJSONObject(j)),p->{try{JSONArray z=p.getJSONArray("choices");if(z.length()==0){showNotice("No supported structural mapping was found. No program was run.");return;}String[] fields=new String[z.length()];for(int k=0;k<z.length();k++){JSONObject b=z.getJSONObject(k);fields[k]=b.getString("inputPath")+" → "+b.getString("observedPath")+" vs program output "+b.getString("outputPath");}if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;track(new AlertDialog.Builder(this).setTitle("Choose the mapping to run locally").setItems(fields,(ddd,k)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitObservedProjectStudy(p.getJSONObject("review"),z.getJSONObject(k))),rr->toast("Project comparison started in Work."));}).setNegativeButton("Cancel",null).create(),sheet);}catch(Exception changed){showNotice("The original mapping changed.");}})).create(),sheet)).setNegativeButton("Cancel",null).create(),sheet);}catch(Exception changed){showNotice("Original data unavailable.");}});}catch(Exception changed){showNotice("Reopen the completed project.");}}
     private void chooseProjectExperiment(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;perform(()->runtime.projectExperimentChoices(owner.id(),pin),v->{try{JSONArray a=v.getJSONArray("choices");if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;if(a.length()==0){showNotice("No independent comparable row supports a bounded experiment.");return;}String[] labels=new String[a.length()];for(int i=0;i<a.length();i++){JSONObject p=a.getJSONObject(i);labels[i]="Rows "+p.getInt("mismatchRow")+" + "+p.getInt("controlRow")+" · "+p.getJSONArray("differingInputPaths")+" · "+p.getInt("plannedExecutions")+" local runs";}track(new AlertDialog.Builder(this).setTitle("Run which controlled model experiment?").setItems(labels,(d,j)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.runProjectExperiment(v.getJSONObject("scope"),a.getJSONObject(j))),res->toast("Local experiment started. Original data is unchanged."));}).setNegativeButton("Cancel",null).create(),sheet);}catch(Exception changed){showNotice("The original evidence changed.");}});}catch(Exception changed){showNotice("Reopen the completed comparison.");}}
-    private void originalContractDesign(JSONObject doc){if(!alive||!started)return;LinearLayout form=form();EditText goal=editor("What should the original service data tell you?",false),args=editor("Public named inputs as JSON, e.g. {}",true);form.addView(goal);form.addView(args);track(new AlertDialog.Builder(this).setTitle("Plan from this service definition").setView(form).setMessage("Use only public inputs, never tokens or personal data. Planning is local. Review the exact public URI before each read.").setNegativeButton("Cancel",null).setPositiveButton("Find read plans",(d,w)->perform(()->runtime.sourceContractDesigns(doc.getString("source_id"),doc.getString("sha256"),goal.getText().toString(),new JSONObject(args.getText().toString().isBlank()?"{}":args.getText().toString())),v->{try{JSONArray a=v.getJSONObject("designs").getJSONArray("choices");if(a.length()==0){showNotice("No supported response-linked plan was found. Nothing was contacted.");return;}String[] labels=new String[a.length()];for(int i=0;i<a.length();i++){JSONObject p=a.getJSONObject(i);JSONArray steps=p.getJSONArray("steps");java.util.List<String> parts=new java.util.ArrayList<>();for(int j=0;j<steps.length();j++){JSONObject step=steps.getJSONObject(j),params=step.getJSONObject("parameters");java.util.Set<Integer> deps=new java.util.TreeSet<>();java.util.Iterator<String> keys=params.keys();while(keys.hasNext()){JSONObject arg=params.getJSONObject(keys.next());if("response".equals(arg.optString("source")))deps.add(arg.getInt("step")+1);}parts.add((j+1)+". "+step.getString("operationId")+(deps.isEmpty()?"":" (uses "+deps+")"));}JSONObject output=p.getJSONObject("output");if("observed-field-bundle".equals(output.optString("kind"))){JSONArray fields=output.getJSONArray("fields");java.util.List<String> names=new java.util.ArrayList<>();for(int k=0;k<fields.length();k++){JSONObject f=fields.getJSONObject(k);names.add(f.getString("name")+" (read "+(f.getInt("step")+1)+")");}labels[i]=String.join("\n",parts)+"\nResults: "+String.join(", ",names);}else labels[i]=String.join("\n",parts)+"\nResult: "+output.getString("pointer");}track(new AlertDialog.Builder(this).setTitle("Choose the source-derived plan").setItems(labels,(dd,j)->perform(()->runtime.nextContractGet(v.getJSONObject("purpose"),a.getJSONObject(j)),r->contractGetApproval(r,null,null))).setNegativeButton("Cancel",null).create());}catch(Exception changed){showNotice("The selected definition changed.");}})).create());}
+    private void retainedContractSource(){
+        chooseWorkProject("Retained service definition",project->perform(()->new JSONObject().put("choices",runtime.reviewedParallelDocumentChoices(project)),v->{try{
+            if(!alive||!started)return;JSONArray docs=v.getJSONArray("choices");if(docs.length()==0){showNotice("No exact original document is retained in this project. Import its OpenAPI JSON definition first.");return;}
+            String[] labels=new String[docs.length()];for(int i=0;i<docs.length();i++){JSONObject source=docs.getJSONObject(i);labels[i]=source.optString("name")+" · "+source.getString("sourceSha256").substring(0,12);}
+            track(new AlertDialog.Builder(this).setTitle("Choose the original service definition in "+project).setItems(labels,(d,w)->reviewContractDefinition(project,docs.optJSONObject(w))).setNegativeButton("Cancel",null).create());
+        }catch(Exception changed){showNotice("The retained project sources could not be established.");}}));
+    }
+    private void originalContractDesign(JSONObject doc){if(!alive||!started)return;try{
+        String project=doc.getString("hostVerifiedRetainedProject");JSONObject source=doc.getJSONObject("hostReviewedRetainedSource");if(!exactWorkProject(project)||!sameImportedSource(doc,source))throw new SecurityException("Import original scope changed");reviewContractDefinition(project,source);
+    }catch(Exception changed){showNotice("Choose the exact retained original service definition again.");}}
+    private void reviewContractDefinition(String project,JSONObject selected){if(!alive||!started||!exactWorkProject(project)||selected==null)return;
+        perform(()->runtime.reviewRetainedContractDefinition(project,selected),review->{if(!alive||!started)return;try{
+            if(!"asterion.control.reviewed-retained-contract-definition/1".equals(review.opt("schema"))||!project.equals(review.opt("project"))||!selected.getString("sourceRoot").equals(review.opt("sourceRoot"))||!selected.getString("sourceRevision").equals(review.opt("sourceRevision"))||!selected.getString("sourceSha256").equals(review.opt("sourceSha256"))||!Boolean.FALSE.equals(review.opt("originalServiceContacted"))||!Boolean.FALSE.equals(review.opt("readAuthorized")))throw new SecurityException("Original contract source changed");
+            contractPurpose(review);
+        }catch(Exception changed){showNotice("Choose the exact current original OpenAPI JSON definition.");}});
+    }
+    private void contractPurpose(JSONObject reviewed){
+        if(!alive||!started)return;LinearLayout form=form();EditText goal=editor("What should the original service data tell you?",false),args=editor("Public named inputs as JSON, e.g. {}",true);form.addView(goal);form.addView(args);
+        track(new AlertDialog.Builder(this).setTitle("Plan from the reviewed service definition").setView(form).setMessage("Project: "+reviewed.optString("project")+"\nOriginal document: "+reviewed.optString("displayName")+"\nOriginal SHA-256: "+reviewed.optString("sourceSha256")+"\nService origin: "+reviewed.optString("reviewedOrigin")+"\nOnly public inputs, never tokens or personal data. Planning is local; review the exact URI separately before every read.").setNegativeButton("Cancel",null).setPositiveButton("Find read plans",(d,w)->{
+            if(!alive||!started)return;String objective=goal.getText().toString().strip(),raw=args.getText().toString();try{JSONObject inputs=new JSONObject(raw.isBlank()?"{}":raw);if(objective.isBlank()){showNotice("Enter the objective for this service definition.");return;}
+                perform(()->runtime.sourceContractDesigns(reviewed,objective,inputs),v->{if(!alive||!started)return;try{
+                    JSONArray a=v.getJSONObject("designs").getJSONArray("choices");if(a.length()==0){showNotice("No supported response-linked plan was found. Nothing was contacted.");return;}
+                    String[] labels=new String[a.length()];for(int i=0;i<a.length();i++){JSONObject p=a.getJSONObject(i);JSONArray steps=p.getJSONArray("steps");java.util.List<String> parts=new java.util.ArrayList<>();for(int j=0;j<steps.length();j++){JSONObject step=steps.getJSONObject(j),params=step.getJSONObject("parameters");java.util.Set<Integer> deps=new java.util.TreeSet<>();java.util.Iterator<String> keys=params.keys();while(keys.hasNext()){JSONObject arg=params.getJSONObject(keys.next());if("response".equals(arg.optString("source")))deps.add(arg.getInt("step")+1);}parts.add((j+1)+". "+step.getString("operationId")+(deps.isEmpty()?"":" (uses "+deps+")"));}JSONObject output=p.getJSONObject("output");if("observed-field-bundle".equals(output.optString("kind"))){JSONArray fields=output.getJSONArray("fields");java.util.List<String> names=new java.util.ArrayList<>();for(int k=0;k<fields.length();k++){JSONObject f=fields.getJSONObject(k);names.add(f.getString("name")+" (read "+(f.getInt("step")+1)+")");}labels[i]=String.join("\n",parts)+"\nResults: "+String.join(", ",names);}else labels[i]=String.join("\n",parts)+"\nResult: "+output.getString("pointer");}
+                    track(new AlertDialog.Builder(this).setTitle("Choose the source-derived plan").setItems(labels,(dd,j)->{if(alive&&started)perform(()->runtime.nextContractGet(v.getJSONObject("purpose"),a.getJSONObject(j)),r->contractGetApproval(r,null,null));}).setNegativeButton("Cancel",null).create());
+                }catch(Exception changed){showNotice("The selected definition changed.");}});
+            }catch(Exception invalid){showNotice("Enter a JSON object of explicitly public named inputs, or {} for an operation without public inputs.");}
+        }).create());
+    }
     private void exportNexusRepairPackage(JSONObject result,WorkEvidence sheet){
         if(pendingExport!=null||!alive||!started||!evidenceDialogs.containsValue(sheet))return;
         try{
@@ -5043,9 +5149,9 @@ public final class ControlCognitionActivity extends Activity {
                 }catch(Exception unavailable){ui.post(()->{if(waiting.isShowing())waiting.dismiss();if(!retired.get()&&alive&&started&&owner.current(state))showNotice("The original captured response or its transient native answer is unavailable.");});}});}catch(java.util.concurrent.RejectedExecutionException unavailable){retired.set(true);waiting.dismiss();}
             }).create();track(question,sheet);
         }catch(Exception changed){showNotice("The exact connector Work result changed. Reopen Work before asking.");}}
-    private void repeatOriginalContract(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;EditText inputs=editor("New public named inputs as JSON",true);JSONArray steps=result.getJSONObject("nativeResult").getJSONObject("sourceBoundReadDefinition").getJSONArray("steps");java.util.Set<String> names=new java.util.TreeSet<>();for(int i=0;i<steps.length();i++){JSONObject params=steps.getJSONObject(i).getJSONObject("parameters");for(var it=params.keys();it.hasNext();){JSONObject x=params.getJSONObject(it.next());if("publicInput".equals(x.opt("source")))names.add(x.getString("key"));}}track(new AlertDialog.Builder(this).setTitle("Reuse the definition, not its approval").setMessage("Public input names: "+names+". Prior values are not copied. The next exact URI must be approved before a read.").setView(inputs).setNegativeButton("Cancel",null).setPositiveButton("Prepare new read",(d,w)->{if(owner.current(state))perform(()->runtime.reuseContractGet(owner.id(),pin,new JSONObject(inputs.getText().toString())),v->{if(owner.current(state)&&evidenceDialogs.containsValue(sheet))contractGetApproval(v,sheet,owner);});}).create(),sheet);}catch(Exception changed){showNotice("Reopen the completed service result.");}}
-    private void continueOriginalContract(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(owner.current(state))perform(()->runtime.continueContractGet(owner.id(),pin),r->{if(owner.current(state)&&evidenceDialogs.containsValue(sheet))contractGetApproval(r,sheet,owner);});}catch(Exception changed){showNotice("Reopen the original source result.");}}
-    private void contractGetApproval(JSONObject review,WorkEvidence sheet,WorkOwner owner){if(!alive||!started||owner!=null&&!owner.current(state))return;try{JSONObject x=review.getJSONObject("approvedConcreteRead");track(new AlertDialog.Builder(this).setTitle("Allow this one public GET?").setMessage(x.getString("url")+"\n\nPublic arguments: "+x.getJSONObject("disclosedArguments")+"\nThe paired reader also checks this host’s robots.txt. No credentials, redirects or later reads are authorized.").setNegativeButton("Cancel",null).setPositiveButton("Allow this GET",(d,w)->{if(owner==null||owner.current(state))perform(()->new JSONObject().put("id",runtime.admitContractGet(review)),r->toast("One reviewed read started in Work."));}).create(),sheet);}catch(Exception changed){showNotice("No exact original read is available.");}}
+    private void repeatOriginalContract(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;EditText inputs=editor("Public named inputs as JSON, or {} for no public inputs",true);JSONArray steps=result.getJSONObject("nativeResult").getJSONObject("sourceBoundReadDefinition").getJSONArray("steps");java.util.Set<String> names=new java.util.TreeSet<>();for(int i=0;i<steps.length();i++){JSONObject params=steps.getJSONObject(i).getJSONObject("parameters");for(var it=params.keys();it.hasNext();){JSONObject x=params.getJSONObject(it.next());if("publicInput".equals(x.opt("source")))names.add(x.getString("key"));}}track(new AlertDialog.Builder(this).setTitle("Reuse the definition, not its approval").setMessage("Public input names: "+names+". Re-enter the values for this separate invocation, or {} when no inputs are required. The same values may be used for a later observation; prior values and approvals are not copied. The next exact URI must be approved before a read.").setView(inputs).setNegativeButton("Cancel",null).setPositiveButton("Prepare new read",(d,w)->{if(!alive||!started||!owner.current(state))return;try{String raw=inputs.getText().toString();JSONObject fresh=new JSONObject(raw.isBlank()?"{}":raw);perform(()->runtime.reuseContractGet(owner.id(),pin,fresh),v->{if(owner.current(state)&&evidenceDialogs.containsValue(sheet))contractGetApproval(v,sheet,owner);else runtime.discardContractGet(v);});}catch(Exception invalid){showNotice("Enter a JSON object of explicitly public named inputs.");}}).create(),sheet);}catch(Exception changed){showNotice("Reopen the completed service result.");}}
+    private void continueOriginalContract(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(owner.current(state))perform(()->runtime.continueContractGet(owner.id(),pin),r->{if(owner.current(state)&&evidenceDialogs.containsValue(sheet))contractGetApproval(r,sheet,owner);else runtime.discardContractGet(r);});}catch(Exception changed){showNotice("Reopen the original source result.");}}
+    private void contractGetApproval(JSONObject review,WorkEvidence sheet,WorkOwner owner){if(!alive||!started||owner!=null&&!owner.current(state)){runtime.discardContractGet(review);return;}try{JSONObject x=review.getJSONObject("approvedConcreteRead");track(new AlertDialog.Builder(this).setTitle("Allow this one public GET?").setMessage(x.getString("url")+"\n\nPublic arguments: "+x.getJSONObject("disclosedArguments")+"\nThe paired reader also checks this host’s robots.txt. No credentials, redirects or later reads are authorized.").setNegativeButton("Cancel",(d,w)->runtime.discardContractGet(review)).setOnCancelListener(d->runtime.discardContractGet(review)).setPositiveButton("Allow this GET",(d,w)->{if(alive&&started&&(owner==null||owner.current(state)))perform(()->new JSONObject().put("id",runtime.admitContractGet(review)),r->toast("One reviewed read started in Work."));else runtime.discardContractGet(review);}).create(),sheet);}catch(Exception changed){runtime.discardContractGet(review);showNotice("No exact original read is available.");}}
     private void crossOriginResearchSources(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
         try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;
             perform(()->new JSONObject().put("choices",runtime.crossOriginResearchChoices(owner.id(),pin)),reply->{try{JSONArray choices=reply.getJSONArray("choices");if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;if(choices.length()==0){showNotice("No still-verifiable outside-origin link proposals are available.");return;}

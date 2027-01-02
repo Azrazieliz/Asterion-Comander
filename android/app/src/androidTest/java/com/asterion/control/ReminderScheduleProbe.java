@@ -48,7 +48,7 @@ final class ReminderScheduleProbe {
       row=AssistantSchedules.list(isolated).getJSONObject(0);
       require(row.getJSONArray("reminder_history").length()==1,"restart no replay");
       require(occurrence.equals(row.getString("occurrence_id")),"same durable receipt");
-      AssistantSchedules.retryReminder(isolated,id);
+      AssistantSchedules.retryReminder(isolated,AssistantScheduleAdmission.ReviewedReminder.of(row));
       row=AssistantSchedules.list(isolated).getJSONObject(0);
       require(row.getJSONArray("reminder_history").length()==2,"explicit retry retained separately");
       require(!occurrence.equals(row.getString("occurrence_id"))&&row.getBoolean("manual_retry"),"distinct owner retry");

@@ -125,6 +125,10 @@ public final class BrowserActivity extends Activity {
     private static final int OFFLINE_EXPORT_FIRST_CODE=0x4000,OFFLINE_EXPORT_LAST_CODE=0x4fff;
     private static int nextOfflineExportCode=OFFLINE_EXPORT_FIRST_CODE;
     private OfflineArchiveRequest pendingOfflineArchive;
+    private static final int BLOB_EXPORT_FIRST_CODE=0x3000,BLOB_EXPORT_LAST_CODE=0x3fff;
+    private static int nextBlobExportCode=BLOB_EXPORT_FIRST_CODE;
+    private BlobDownloadRequest pendingBlobDownload;
+    private final Handler blobHandler=new Handler(Looper.getMainLooper());
     private ScriptDialogRequest pendingScriptDialog;
     private boolean browserResumed;
     private final java.util.concurrent.ExecutorService filePickerMetadataIo=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -715,7 +719,9 @@ public final class BrowserActivity extends Activity {
             }
         });
         view.setDownloadListener((address,agent,disposition,type,size) -> {
-            if(current()==tab&&tab.web.getParent()==viewport)confirmDownload(address,agent,disposition,type,size,tab.privateProfile!=null);
+            if(current()!=tab||tab.web.getParent()!=viewport)return;
+            if(address!=null&&address.startsWith("blob:"))reviewBlobDownload(tab,address,disposition,type,size);
+            else confirmDownload(address,agent,disposition,type,size,tab.privateProfile!=null);
         });
         // An inline image or linked file is not necessarily marked as an
         // attachment by the site. Native WebView hit testing exposes those
@@ -777,6 +783,7 @@ public final class BrowserActivity extends Activity {
         return true;
     }
     private void commitNewBrowserLocation(BrowserTab tab,String url){
+        cancelBlobDownloadFor(tab);
         SiteRequest pending=pendingSiteRequest;
         if(pending!=null&&pending.tab==tab)finishSiteRequest(pending,false);
         tab.navigationEpoch++;
@@ -2287,6 +2294,7 @@ public final class BrowserActivity extends Activity {
         });}catch(java.util.concurrent.RejectedExecutionException unavailable){request.workerPending=false;finishOfflineArchive(request);}
     }
     private void cancelOfflineCaptureFor(BrowserTab tab){
+        cancelBlobDownloadFor(tab);
         OfflineArchiveRequest request=pendingOfflineArchive;
         if(request!=null&&request.tab==tab&&!request.pickerStarted){
             finishOfflineArchive(request);
@@ -2299,6 +2307,229 @@ public final class BrowserActivity extends Activity {
         // Only our private staging file is deleted. A late WebView/worker
         // response also discards it, never a user-selected destination.
         BrowserOfflineArchive.discard(request.stage);
+    }
+
+    private static final class BlobDownloadRequest {
+        final BrowserTab tab;
+        final long epoch;
+        final String document,url,name,key;
+        final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+        String mime;
+        long size=-1,offset,deadline;
+        int expectedChunk,exportCode;
+        boolean pickerStarted,workerPending,sealed,reviewShown,exportApproved;
+        String observedWarning="";
+        BrowserBlobDownload.Stage stage;
+        AlertDialog progress;
+        BlobDownloadRequest(BrowserTab tab,String doc,String url,String name,String mime){
+            this.tab=tab;epoch=tab.navigationEpoch;document=doc;this.url=url;this.name=name;this.mime=mime;
+            key="asterion_blob_"+java.util.UUID.randomUUID().toString().replace("-","");
+        }
+    }
+    private boolean blobSourceMatches(BlobDownloadRequest r){
+        return r!=null&&!isFinishing()&&!isDestroyed()&&activeBrowser==this&&current()==r.tab&&tabs.contains(r.tab)&&
+            r.tab.navigationEpoch==r.epoch&&r.tab.web.getParent()==viewport&&
+            (r.tab.privateProfile!=null||!normalWebsiteDataClearing)&&r.document.equals(currentCommittedPageLink());
+    }
+    private boolean activeBlob(BlobDownloadRequest r){
+        return pendingBlobDownload==r&&!r.cancelled.get()&&blobSourceMatches(r);
+    }
+    private void reviewBlobDownload(BrowserTab tab,String url,String disposition,String mime,long size){
+        String document=currentCommittedPageLink();
+        if(document==null||!BrowserBlobDownload.sameOriginBlob(url,document)){
+            notice("This browser-generated file is not from the current page.");return;
+        }
+        if(downloadReadbackInFlight.get()||pendingBlobDownload!=null){
+            notice("Finish the current Browser save or file check first.");return;
+        }
+        String filename=browserDownloadName(disposition==null?"download":url,disposition,mime);
+        BlobDownloadRequest r=new BlobDownloadRequest(tab,document,url,filename,mime);
+        String warning=BrowserDownloadRisk.offered(filename,mime);
+        new AlertDialog.Builder(this).setTitle("Save generated file?")
+            .setMessage(filename+"\n"+entryHost(document)+(size>=0?" · "+size+" bytes":"")+
+                "\n\nRead the selected file from this page, then choose a local destination."+
+                (tab.privateProfile!=null?" The final saved file remains outside private browsing.":"")+
+                (warning.isEmpty()?"":"\n\n"+warning))
+            .setPositiveButton("Read file",(d,w)->{
+                if(!blobSourceMatches(r)||!downloadReadbackInFlight.compareAndSet(false,true)){
+                    notice("The page changed or another save is active.");return;
+                }
+                beginBlobDownload(r);
+            }).setNegativeButton("Cancel",null).show();
+    }
+    private void beginBlobDownload(BlobDownloadRequest r){
+        pendingBlobDownload=r;
+        r.progress=new AlertDialog.Builder(this).setTitle("Reading "+r.name)
+            .setMessage("Opening the selected browser-generated file…")
+            .setNegativeButton("Cancel",(d,w)->finishBlobDownload(r,null)).create();
+        r.progress.setOnCancelListener(d->finishBlobDownload(r,null));
+        r.progress.show();
+        r.deadline=android.os.SystemClock.elapsedRealtime()+60000;
+        blobWatchdog(r);
+        blobEvaluate(r,BrowserBlobDownload.beginScript(r.key,r.url,BrowserBlobDownload.origin(r.document)),
+            value->{if(!"true".equals(value))finishBlobDownload(r,"The selected file is no longer available.");else pollBlob(r);});
+    }
+    private void blobWatchdog(BlobDownloadRequest r){
+        blobHandler.postDelayed(()->{
+            if(pendingBlobDownload!=r||r.pickerStarted||r.sealed)return;
+            if(!activeBlob(r)||!r.workerPending&&android.os.SystemClock.elapsedRealtime()>r.deadline){
+                finishBlobDownload(r,"Generated file capture stopped before completion.");return;
+            }
+            blobWatchdog(r);
+        },1000);
+    }
+    private void blobEvaluate(BlobDownloadRequest r,String fixedScript,java.util.function.Consumer<String> continuation){
+        if(!activeBlob(r)){finishBlobDownload(r,"The source page changed.");return;}
+        try{r.tab.web.evaluateJavascript(fixedScript,value->{
+            if(!activeBlob(r)){finishBlobDownload(r,"The source page changed.");return;}
+            continuation.accept(value);
+        });}catch(RuntimeException unavailable){finishBlobDownload(r,"Could not read the generated file.");}
+    }
+    private void pollBlob(BlobDownloadRequest r){
+        blobEvaluate(r,BrowserBlobDownload.statusScript(r.key),value->{
+            try{
+                Object result=new org.json.JSONTokener(value==null?"null":value).nextValue();
+                if(!(result instanceof String encoded))throw new java.io.IOException("No page result");
+                JSONObject data=new JSONObject(encoded);String state=data.getString("status");
+                if("loading".equals(state)){blobHandler.postDelayed(()->pollBlob(r),100);return;}
+                if("ready".equals(state)&&r.size<0){
+                    long size=data.getLong("size");
+                    if(size<0||size>9007199254740991L)throw new java.io.IOException("Invalid Blob extent");
+                    r.size=size;r.mime=BrowserBlobDownload.mime(data.optString("mime",r.mime));
+                    r.deadline=android.os.SystemClock.elapsedRealtime()+60000;
+                    r.workerPending=true;
+                    downloadReadbackIo.execute(()->{
+                        BrowserBlobDownload.Stage stage=null;
+                        try{stage=new BrowserBlobDownload.Stage(getCacheDir(),size);}catch(Exception unavailable){}
+                        BrowserBlobDownload.Stage opened=stage;
+                        runOnUiThread(()->{
+                            r.workerPending=false;
+                            if(!activeBlob(r)||opened==null){closeBlobStage(opened);finishBlobDownload(r,"Local staging unavailable or source changed.");return;}
+                            r.stage=opened;nextBlobChunk(r);
+                        });
+                    });return;
+                }
+                if("chunk".equals(state)&&r.stage!=null&&r.expectedChunk>0&&data.getLong("offset")==r.offset){
+                    String chunk=data.getString("data");int count=r.expectedChunk;long offset=r.offset;
+                    r.workerPending=true;
+                    downloadReadbackIo.execute(()->{
+                        boolean written=false;
+                        try{if(!r.cancelled.get()){r.stage.append(offset,chunk,count);written=true;}}catch(Exception invalid){}
+                        boolean ok=written;
+                        runOnUiThread(()->{
+                            r.workerPending=false;
+                            if(!ok||!activeBlob(r)){finishBlobDownload(r,"The generated file changed or was incomplete.");return;}
+                            r.offset+=count;r.expectedChunk=0;
+                            r.deadline=android.os.SystemClock.elapsedRealtime()+60000;
+                            if(r.progress!=null&&r.progress.isShowing())r.progress.setMessage(r.offset+" / "+r.size+" bytes");
+                            nextBlobChunk(r);
+                        });
+                    });return;
+                }
+                throw new java.io.IOException("Unexpected Blob response");
+            }catch(Exception invalid){finishBlobDownload(r,"Could not read the complete generated file.");}
+        });
+    }
+    private void nextBlobChunk(BlobDownloadRequest r){
+        if(!activeBlob(r)){finishBlobDownload(r,"The source page changed.");return;}
+        if(r.offset==r.size){
+            r.workerPending=true;
+            try{downloadReadbackIo.execute(()->{
+                boolean verified=false;String warning="";
+                try{
+                    r.stage.seal(r.cancelled::get);
+                    warning=BrowserDownloadRisk.observed(r.name,r.mime,r.stage.kind());
+                    verified=true;
+                }catch(Exception invalid){}
+                boolean ok=verified;String observed=warning;
+                runOnUiThread(()->{
+                    r.workerPending=false;
+                    if(!ok||!activeBlob(r)){finishBlobDownload(r,"Generated file staging could not be verified.");return;}
+                    r.sealed=true;r.observedWarning=observed;clearBlobPageState(r);
+                    if(r.progress!=null){r.progress.dismiss();r.progress=null;}
+                    launchBlobPickerIfReady();
+                });
+            });}catch(RuntimeException unavailable){finishBlobDownload(r,"Could not verify generated file.");}
+            return;
+        }
+        int count=(int)Math.min(BrowserBlobDownload.CHUNK,r.size-r.offset);
+        r.expectedChunk=count;
+        blobEvaluate(r,BrowserBlobDownload.chunkScript(r.key,r.offset,count),
+            value->{if(!"true".equals(value))finishBlobDownload(r,"The file could not supply its next bytes.");else pollBlob(r);});
+    }
+    private void launchBlobPickerIfReady(){
+        BlobDownloadRequest r=pendingBlobDownload;
+        if(r==null||!r.sealed||r.pickerStarted||r.workerPending||!browserResumed||!hasWindowFocus())return;
+        if(!activeBlob(r)){finishBlobDownload(r,"The source page changed before export.");return;}
+        if(!r.exportApproved){
+            if(r.reviewShown)return;
+            r.reviewShown=true;
+            new AlertDialog.Builder(this).setTitle("Choose destination?")
+                .setMessage(r.name+"\n"+r.size+" verified staged bytes · "+r.mime+
+                    (r.observedWarning.isEmpty()?"":"\n\n"+r.observedWarning)+
+                    "\n\nChoose a trusted local document destination.")
+                .setPositiveButton("Choose file",(d,w)->{
+                    if(!activeBlob(r)){finishBlobDownload(r,"The source page changed.");return;}
+                    r.exportApproved=true;
+                    blobHandler.post(()->launchBlobPickerIfReady());
+                }).setNegativeButton("Cancel",(d,w)->finishBlobDownload(r,null))
+                .setOnCancelListener(d->finishBlobDownload(r,null)).show();
+            return;
+        }
+        r.exportCode=nextBlobExportCode;nextBlobExportCode=nextBlobExportCode==BLOB_EXPORT_LAST_CODE?
+            BLOB_EXPORT_FIRST_CODE:nextBlobExportCode+1;
+        r.pickerStarted=true;
+        try{startActivityForResult(BrowserBlobDownload.destination(r.name,r.mime),r.exportCode);}
+        catch(RuntimeException unavailable){finishBlobDownload(r,"Android document picker unavailable.");}
+    }
+    private void receiveBlobExport(int requestCode,int resultCode,Intent data){
+        BlobDownloadRequest r=pendingBlobDownload;
+        if(r==null||!r.pickerStarted||r.exportCode!=requestCode||!r.sealed||r.workerPending)return;
+        if(resultCode!=RESULT_OK||data==null||data.getData()==null){finishBlobDownload(r,null);return;}
+        // onActivityResult may precede onResume; onStart restores activeBrowser.
+        if(!activeBlob(r)||!"content".equals(data.getData().getScheme())){
+            finishBlobDownload(r,"The source page or document destination changed.");return;
+        }
+        Uri destination=data.getData();r.workerPending=true;
+        try{downloadReadbackIo.execute(()->{
+            BrowserDownloadContract.DestinationEvidence receipt=null;
+            try{receipt=r.stage.export(this,destination,r.cancelled::get);}catch(Exception unavailable){}
+            BrowserDownloadContract.DestinationEvidence verified=receipt;
+            runOnUiThread(()->{
+                r.workerPending=false;
+                if(pendingBlobDownload!=r)return;
+                finishBlobDownload(r,null);
+                if(isFinishing()||isDestroyed())return;
+                if(verified==null){notice("Generated file export not verified. The selected file may be incomplete.");return;}
+                new AlertDialog.Builder(this).setTitle("Generated file saved")
+                    .setMessage(r.name+"\n"+verified.bytes+" bytes saved and read-back verified.\nSHA-256: "+verified.sha256)
+                    .setPositiveButton("Done",null).show();
+            });
+        });}catch(RuntimeException unavailable){finishBlobDownload(r,"Generated file export could not start.");}
+    }
+    private void clearBlobPageState(BlobDownloadRequest r){
+        if(blobSourceMatches(r))try{r.tab.web.evaluateJavascript(BrowserBlobDownload.clearScript(r.key),null);}
+        catch(RuntimeException ignored){}
+    }
+    private void closeBlobStage(BrowserBlobDownload.Stage stage){
+        if(stage==null)return;
+        // This close must survive the Activity's download executor shutdown.
+        // Cancellation is set first; do not block the UI behind an active copy.
+        Thread retire=new Thread(()->{try{stage.close();}catch(Exception ignored){}},"browser-blob-close");
+        retire.setDaemon(true);retire.start();
+    }
+    private void cancelBlobDownloadFor(BrowserTab tab){
+        BlobDownloadRequest r=pendingBlobDownload;
+        if(r!=null&&r.tab==tab)finishBlobDownload(r,r.pickerStarted&&r.workerPending?
+            "Generated file save cancelled. The selected file may be incomplete.":
+            "Generated file save cancelled because its page changed.");
+    }
+    private void finishBlobDownload(BlobDownloadRequest r,String message){
+        if(r==null||pendingBlobDownload!=r)return;
+        pendingBlobDownload=null;r.cancelled.set(true);clearBlobPageState(r);
+        if(r.progress!=null){r.progress.dismiss();r.progress=null;}
+        closeBlobStage(r.stage);downloadReadbackInFlight.set(false);
+        if(message!=null&&!isFinishing()&&!isDestroyed())notice(message);
     }
 
     private boolean selectedDownloadStillCurrent(BrowserTab tab,long epoch,long selection,String document){
@@ -4382,6 +4613,9 @@ public final class BrowserActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode>=BLOB_EXPORT_FIRST_CODE&&requestCode<=BLOB_EXPORT_LAST_CODE){
+            receiveBlobExport(requestCode,resultCode,data);return;
+        }
         if(requestCode>=OFFLINE_EXPORT_FIRST_CODE&&requestCode<=OFFLINE_EXPORT_LAST_CODE){
             receiveOfflineExport(requestCode,resultCode,data);return;
         }
@@ -4912,6 +5146,8 @@ public final class BrowserActivity extends Activity {
         }
     }
     @Override protected void onStop() {
+        if(pendingBlobDownload!=null&&!pendingBlobDownload.pickerStarted)
+            finishBlobDownload(pendingBlobDownload,null);
         finishScriptDialog(pendingScriptDialog,false);
         fullscreenMedia.end();
         finishSiteRequest(false);
@@ -4924,11 +5160,11 @@ public final class BrowserActivity extends Activity {
         super.onResume();browserResumed=true;
         consumePasswordCenterRequest();
         deliverFileUploadIfReady();
-        launchOfflinePickerIfReady();
+        launchOfflinePickerIfReady();launchBlobPickerIfReady();
     }
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);
-        if(focused){deliverFileUploadIfReady();launchOfflinePickerIfReady();}
+        if(focused){deliverFileUploadIfReady();launchOfflinePickerIfReady();launchBlobPickerIfReady();}
     }
     @Override protected void onPause(){
         browserResumed=false;
@@ -4962,6 +5198,7 @@ public final class BrowserActivity extends Activity {
         out.putInt("current",normalActiveIndex());
     }
     @Override protected void onDestroy() {
+        finishBlobDownload(pendingBlobDownload,null);
         finishOfflineArchive(pendingOfflineArchive);
         finishScriptDialog(pendingScriptDialog,false);
         finishFileUpload(pendingFileUpload,null);filePickerInFlight=null;

@@ -65,6 +65,29 @@ final class AssistantScheduleAdmission {
     static boolean active(JSONObject row){
         return "submitted".equals(row.optString("last_state"))||"reserved".equals(row.optString("last_state"));
     }
+    /** Receipt for the exact encrypted schedule row the owner reviewed.
+     * Future cadence and current occurrence controls are deliberately separate. */
+    record ReviewedOccurrence(String scheduleId,String kind,String engine,String occurrence,String prompt,long claimedMs) {
+        static ReviewedOccurrence of(JSONObject row){
+            String id=row.optString("id"),kind=row.optString("kind"),engine=row.optString("execution_engine"),occurrence=row.optString("occurrence_id"),prompt=row.optString("prompt");
+            if(id.isBlank()||occurrence.isBlank()||prompt.isBlank()||!Set.of("inference","conditional_inference").contains(kind)||!active(row))return null;
+            return new ReviewedOccurrence(id,kind,engine,occurrence,prompt,row.optLong("last_claimed_ms"));
+        }
+        boolean current(JSONObject row){return equals(of(row));}
+        boolean durable(){return DURABLE_NATIVE.equals(engine);}
+    }
+    record ReviewedReminder(String scheduleId,String kind,String occurrence,String prompt,long claimedMs,String resultState,String notification){
+        static ReviewedReminder of(JSONObject row){
+            String id=row.optString("id"),kind=row.optString("kind"),occurrence=row.optString("occurrence_id");
+            if(id.isBlank()||occurrence.isBlank()||!Set.of("reminder","conditional").contains(kind)||active(row))return null;
+            return new ReviewedReminder(id,kind,occurrence,row.optString("prompt"),row.optLong("last_claimed_ms"),row.optString("last_state"),row.optString("notification"));
+        }
+        boolean current(JSONObject row){return equals(of(row));}
+        boolean retryEligible(){return "outcome_unknown".equals(resultState)||"notification_unavailable".equals(notification)||"notification_post_requested".equals(notification);}
+    }
+    record ReviewedRun(ReviewedOccurrence occurrence,long taskCreatedAt,String operation,String status,String primary,String requested,boolean cancel){
+        boolean permits(String action){return "cancel".equals(action)?cancel:("pause".equals(action)||"resume".equals(action))&&action.equals(primary);}
+    }
     /** The oldest eligible due item anywhere in the owner collection. A
      * per-wake quantum does not restrict which rows can ever run. */
     static JSONObject nextConditionalDue(JSONArray rows,long now,Set<String> checked){

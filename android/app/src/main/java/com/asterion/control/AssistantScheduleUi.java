@@ -250,6 +250,30 @@ final class AssistantScheduleUi {
                 catch(Exception failure){notice(a,"Schedule was not saved: "+failure.getClass().getSimpleName());}
             }).setNegativeButton("Cancel",null).show();
     }
+    private static void reviewCurrentRun(Activity a,AssistantScheduleAdmission.ReviewedOccurrence pin){
+        try{
+            AssistantScheduleAdmission.ReviewedRun reviewed=AssistantSchedules.reviewRun(a,pin);
+            java.util.ArrayList<String> actions=new java.util.ArrayList<>(),labels=new java.util.ArrayList<>();
+            if(reviewed.permits("pause")){actions.add("pause");labels.add("Pause this occurrence");}
+            if(reviewed.permits("resume")){actions.add("resume");labels.add("Resume this occurrence");}
+            if(reviewed.permits("cancel")){actions.add("cancel");labels.add("Cancel this occurrence");}
+            String summary="Current native Work: "+reviewed.status()+(reviewed.requested().isBlank()?"":" · "+reviewed.requested()+" requested")+"\nOccurrence: "+pin.occurrence()+"\nFuture runs are controlled separately. No new occurrence is submitted.";
+            LinearLayout body=DesignSystem.vertical(a);body.setPadding(DesignSystem.dp(a,20),DesignSystem.dp(a,8),DesignSystem.dp(a,20),DesignSystem.dp(a,8));
+            body.addView(DesignSystem.text(a,summary,14,DesignSystem.TEXT,false));
+            AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Current scheduled run").setView(scroll(a,body)).setNegativeButton("Back",(d,w)->show(a)).setNeutralButton("Refresh",(d,w)->reviewCurrentRun(a,pin)).create();
+            if(actions.isEmpty())body.addView(DesignSystem.text(a,"No control available for this occurrence. Review its latest schedule status.",13,DesignSystem.MUTED,false));
+            for(int i=0;i<actions.size();i++){
+                String action=actions.get(i),label=labels.get(i);TextView button=DesignSystem.text(a,label,15,DesignSystem.TEXT,true);
+                button.setPadding(0,DesignSystem.dp(a,14),0,DesignSystem.dp(a,14));DesignSystem.clickable(button,a,DesignSystem.SURFACE,DesignSystem.EDGE,12);
+                body.addView(button);button.setOnClickListener(v->{dialog.dismiss();new AlertDialog.Builder(a).setTitle(label+"?")
+                    .setMessage(summary).setPositiveButton("Confirm",(d,w)->{
+                        try{String receipt=AssistantSchedules.controlReviewedRun(a,reviewed,action);new AlertDialog.Builder(a).setMessage(receipt).setPositiveButton("Review schedule",(x,y)->show(a)).show();}
+                        catch(Exception changed){new AlertDialog.Builder(a).setMessage("The reviewed occurrence is no longer controllable. No new run was submitted.").setPositiveButton("Review schedule",(x,y)->show(a)).show();}
+                    }).setNegativeButton("Back",(d,w)->show(a)).show();});
+            }
+            dialog.show();
+        }catch(Exception changed){new AlertDialog.Builder(a).setMessage("Current occurrence unavailable or changed. No new run was submitted.").setPositiveButton("Review schedule",(d,w)->show(a)).show();}
+    }
     private static void detail(Activity a,JSONObject r)throws Exception{
         String id=r.getString("id");
         boolean active=AssistantSchedules.active(r),enabled=r.optBoolean("enabled");
@@ -280,10 +304,8 @@ final class AssistantScheduleUi {
             catch(Exception failure){notice(a,"Task change unavailable.");}
         });
         if(active&&AssistantSchedules.inference(r)){
-            dialog.setNeutralButton("Cancel run",(d,w)->{
-                try{AssistantSchedules.cancel(a,id);show(a);}
-                catch(Exception failure){notice(a,"Cancellation could not be confirmed.");}
-            });
+            AssistantScheduleAdmission.ReviewedOccurrence pin=AssistantScheduleAdmission.ReviewedOccurrence.of(r);
+            dialog.setNeutralButton("Current run",(d,w)->reviewCurrentRun(a,pin));
         }else if(!active&&AssistantSchedules.local(r)&&
                   ("outcome_unknown".equals(r.optString("last_state"))||
                    "notification_unavailable".equals(r.optString("notification"))||
@@ -293,8 +315,8 @@ final class AssistantScheduleUi {
                 if(index==0)new AlertDialog.Builder(a).setTitle("Post a new reminder?")
                   .setMessage("An earlier notification may already have appeared. This creates a separate, owner-requested retry without altering future scheduled times.")
                   .setPositiveButton("Retry",(x,y)->{
-                    try{AssistantSchedules.retryReminder(a,id);show(a);}
-                    catch(Exception failure){notice(a,"Reminder retry unavailable.");}
+                    try{AssistantSchedules.retryReminder(a,AssistantScheduleAdmission.ReviewedReminder.of(r));show(a);}
+                    catch(Exception failure){notice(a,"Reviewed reminder retry unavailable or changed. Review the current occurrence.");}
                   }).setNegativeButton("Cancel",null).show();
                 else new AlertDialog.Builder(a).setTitle("Delete this schedule and retained history?")
                   .setPositiveButton("Delete",(x,y)->{try{AssistantSchedules.delete(a,id);show(a);}catch(Exception failure){notice(a,"Unable to delete.");}})

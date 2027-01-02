@@ -141,6 +141,17 @@ final class ElysiumCharacterPicker {
     void destroy(){stop();picking=false;requestedLibrary=null;}
     ElysiumCharacter.Selected selected(){return focused.state.selected();}
     Bitmap image(){return focused.image;}
+    /** Borrow only the currently admitted foreground projection. No new read,
+     * source grant, copied pixels or independently retained Character identity. */
+    ElysiumRoomPanel.Resident roomResident(){
+        ElysiumCharacter.Selected selected=selected();Bitmap pixels=image();
+        if(!active||picking||busy()||selected==null||pixels==null||pixels.isRecycled())return null;
+        try{
+            if(library!=null){if(!selected.revision().equals(library.revision())||!library.current())return null;}
+            else if(source==null||!readable(source))return null;
+            return new ElysiumRoomPanel.Resident(selected,pixels);
+        }catch(RuntimeException revoked){return null;}
+    }
     ElysiumCharacter.Selected companion(){return other==null?null:other.state.selected();}
     Bitmap companionImage(){return other==null?null:other.image;}
     boolean editingB(){return editingB;}

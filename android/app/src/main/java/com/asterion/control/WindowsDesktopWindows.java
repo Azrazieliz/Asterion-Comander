@@ -27,6 +27,7 @@ final class WindowsDesktopWindows {
     private final BooleanSupplier currentRead,canAct;
     private final WindowsTransientObservation.Scope scope;
     private final Rpc rpc;
+    private final Runnable openApps;
     private final LinearLayout body,rows;
     private final TextView message;
     private final Button refresh,more;
@@ -36,18 +37,19 @@ final class WindowsDesktopWindows {
     private String after;
     private long generation;
 
-    private WindowsDesktopWindows(Activity owner,Executor worker,BooleanSupplier currentRead,BooleanSupplier canAct,WindowsTransientObservation.Scope scope,Rpc rpc){
-        this.owner=owner;this.worker=worker;this.currentRead=currentRead;this.canAct=canAct;this.scope=scope;this.rpc=rpc;
+    private WindowsDesktopWindows(Activity owner,Executor worker,BooleanSupplier currentRead,BooleanSupplier canAct,WindowsTransientObservation.Scope scope,Runnable openApps,Rpc rpc){
+        this.owner=owner;this.worker=worker;this.currentRead=currentRead;this.canAct=canAct;this.scope=scope;this.openApps=openApps;this.rpc=rpc;
         body=DesignSystem.vertical(owner);body.setPadding(dp(18),dp(10),dp(18),dp(8));
         message=DesignSystem.text(owner,"Reading actual Windows tasks…",14,DesignSystem.TEXT,false);body.addView(message);
         LinearLayout nav=new LinearLayout(owner);
         refresh=button("Refresh",()->observe(null));more=button("More",()->observe(after));
         nav.addView(refresh,new LinearLayout.LayoutParams(0,-2,1));nav.addView(more,new LinearLayout.LayoutParams(0,-2,1));body.addView(nav);
+        body.addView(button("Open installed app",()->{if(valid()&&!busy){dialog.dismiss();openApps.run();}}));
         ScrollView scroll=new ScrollView(owner);rows=DesignSystem.vertical(owner);scroll.addView(rows);body.addView(scroll,new LinearLayout.LayoutParams(-1,dp(360)));
     }
-    static void show(Activity owner,Executor worker,BooleanSupplier currentRead,BooleanSupplier canAct,WindowsTransientObservation.Scope scope,Rpc rpc){
+    static void show(Activity owner,Executor worker,BooleanSupplier currentRead,BooleanSupplier canAct,WindowsTransientObservation.Scope scope,Runnable openApps,Rpc rpc){
         if(!currentRead.getAsBoolean()){try{scope.close();}catch(Exception ignored){}return;}
-        new WindowsDesktopWindows(owner,worker,currentRead,canAct,scope,rpc).open();
+        new WindowsDesktopWindows(owner,worker,currentRead,canAct,scope,openApps,rpc).open();
     }
     private int dp(int value){return DesignSystem.dp(owner,value);}
     private Button button(String text,Runnable run){Button b=new Button(owner);b.setAllCaps(false);b.setText(text);b.setOnClickListener(v->run.run());return b;}

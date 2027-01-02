@@ -46,6 +46,9 @@ _EXACT = {
     ("POST", "/api/v1/phone/windows-ui/action"),
     ("POST", "/api/v1/phone/windows-tasks/observe"),
     ("POST", "/api/v1/phone/windows-tasks/action"),
+    ("POST", "/api/v1/phone/windows-apps/observe"),
+    ("POST", "/api/v1/phone/windows-apps/review"),
+    ("POST", "/api/v1/phone/windows-apps/activate"),
     ("POST", "/api/v1/phone/transfers"),
     ("POST", "/api/v1/phone/transfer-batches"),
     ("POST", "/api/v1/phone/exports/receive"),
@@ -137,6 +140,11 @@ async def dispatch(command: Any, *, authorized) -> dict:
         from pydantic import ValidationError
         try:(WindowPage if path.endswith("/observe") else WindowAction).model_validate(body)
         except ValidationError:return receipt(400,"Exact observed Windows task required")
+    if method=="POST" and path in ("/api/v1/phone/windows-apps/observe","/api/v1/phone/windows-apps/review","/api/v1/phone/windows-apps/activate"):
+        from .windows_installed_apps import AppPage,AppSelection
+        from pydantic import ValidationError
+        try:(AppPage if path.endswith("/observe") else AppSelection).model_validate(body)
+        except ValidationError:return receipt(400,"Exact installed Windows application review required")
     if method=="POST" and path=="/api/v1/performance/jobs" and (
             not isinstance(body,dict) or set(body)!={"mode"} or body["mode"] not in ("favor_foreground","restore")):
         return receipt(400,"Only existing Windows managed-job priority modes are supported")
